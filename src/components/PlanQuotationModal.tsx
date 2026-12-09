@@ -8,6 +8,8 @@ import {
 import { cn, formatCurrency } from '../lib/utils';
 import { CalculationInput, CalculationResult, SDPPResult, ProjectionRow } from '../data/types';
 import { createQuotationPdf, quotationFilename } from '../lib/quotationPdf';
+import ShareIllustrationSheet from './ShareIllustrationSheet';
+import { Share2 } from 'lucide-react';
 import { formatDateDMY } from '../lib/dateFormat';
 import { accidentalRiderBenefits, modeComparisonRows, naturalDeathCover, scepStipend, stagePayouts } from '../lib/quotationPreview';
 import { CI_MAJOR_BENEFIT_SHARE_AFTER_MINOR, CI_MAJOR_BENEFIT_SHARE_WITHOUT_MINOR, CI_MINOR_BENEFIT_SHARE, ciCoverageAmount, isCiRiderEligible } from '../data/ciDiseases';
@@ -52,6 +54,7 @@ export default function PlanQuotationModal({
   projectionData = []
 }: PlanQuotationModalProps) {
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const exportInProgress = useRef(false);
   const [documentZoom, setDocumentZoom] = useState(1);
@@ -258,6 +261,16 @@ export default function PlanQuotationModal({
 
   const handlePrint = () => {
     window.print();
+  };
+
+  const getSharePdf = async () => {
+    const options = {
+      input, selectedProduct, sdppData, isComboEnabled, sdppComboData,
+      comboSdppPlan, comboSdppPaymentMethod, comboSdppDeposit, comboSdppCustomRate, projectionData,
+    };
+    const now = new Date();
+    const pdf = await createQuotationPdf(options, now);
+    return { blob: pdf.output('blob') as Blob, filename: quotationFilename(options, now) };
   };
 
   return (
@@ -1700,6 +1713,14 @@ export default function PlanQuotationModal({
                   <span className="hidden sm:inline">Print</span>
                 </button>
                 <button
+                  title="Share PDF" aria-label="Share illustration PDF"
+                  onClick={() => setShareOpen(true)}
+                  className="px-4 py-2.5 rounded-xl bg-[#F37021] hover:bg-[#d95f14] text-white text-xs font-black uppercase tracking-wider flex items-center gap-2 shadow-lg shadow-[#F37021]/25 transition-all cursor-pointer"
+                >
+                  <Share2 className="w-4 h-4" />
+                  <span className="hidden sm:inline">Share</span>
+                </button>
+                <button
                   title="Download PDF" aria-label={isGeneratingPdf ? "Generating quotation PDF" : "Download PDF"} aria-busy={isGeneratingPdf}
                   onClick={handleDownloadPdf}
                   disabled={isGeneratingPdf}
@@ -1723,6 +1744,15 @@ export default function PlanQuotationModal({
 
         </div>
       </div>
+      <ShareIllustrationSheet
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        customerName={input.name}
+        planName={selectedProduct?.productName}
+        customerPhone={input.phone}
+        customerEmail={input.email}
+        getPdf={getSharePdf}
+      />
     </div>
   );
 }
