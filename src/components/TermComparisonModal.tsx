@@ -1,4 +1,5 @@
 import { savePdf } from '../lib/savePdf';
+import { formatDateObjDMY } from '../lib/dateFormat';
 import React, { useState, useRef, useMemo } from 'react';
 import { 
   X, Printer, Download, Clock, Shield, Sparkles, Check, 
@@ -319,7 +320,7 @@ export default function TermComparisonModal({
   };
 
   const planTitle = selectedProduct?.productName || (isSDPP ? `Shanta SDPP (${input.sdppPlan || 'Elite'})` : 'Insurance Policy');
-  const todayFormatted = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  const todayFormatted = formatDateObjDMY(new Date());
 
   return (
     <div className={embedded ? "w-full" : "fixed inset-0 z-50 overflow-y-auto bg-slate-900/80 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 md:p-6 print:p-0 print:bg-white print:static print:overflow-visible"}>

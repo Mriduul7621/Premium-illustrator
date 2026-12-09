@@ -1,5 +1,6 @@
 import jsPDF from 'jspdf';
 import { autoTable, type UserOptions } from 'jspdf-autotable';
+import { formatDateDMY, formatDateObjDMY } from './dateFormat';
 import { buildQuotationModel, quoteMoney, type CiConditionEntry, type CiRiderSchedule, type QuotationOptions, type QuoteBenefitPart, type QuotePolicy, type QuoteTable } from './quotationModel';
 
 const INK = '#193b37';
@@ -49,7 +50,7 @@ export async function createQuotationPdf(options: QuotationOptions, generatedAt 
     pdf.addImage(logo, 'PNG', LEFT, 12, 33, 33 * image.height / image.width, 'shanta-logo');
     text('PREMIUMPULSE  /  PERSONALIZED ILLUSTRATION', 91, 16, 7.4, MUTED, true);
     text('UNOFFICIAL SAMPLE - NOT A CONTRACT', 91, 22, 7.3, INK, true);
-    text(`Issue date: ${issueDate}   |   ${reference}`, 91, 28, 7, MUTED);
+    text(`Issue date: ${formatDateDMY(issueDate)}   |   ${reference}`, 91, 28, 7, MUTED);
     pdf.setDrawColor(LINE);
     pdf.line(LEFT, 35, 194, 35);
     if (activePolicy) text(activePolicy, LEFT, 41, 7.2, MUTED);
@@ -249,7 +250,7 @@ export async function createQuotationPdf(options: QuotationOptions, generatedAt 
       const contact = [model.input.phone && `Phone: ${model.input.phone}`, model.input.email && `Email: ${model.input.email}`].filter(Boolean).join('    |    ');
       if (contact) personalText(contact, 8);
     }
-    const dob = model.input.dob || 'Not provided';
+    const dob = formatDateDMY(model.input.dob) || 'Not provided';
     paragraph(`Age: ${model.input.age} years    |    ${model.input.gender}    |    Date of birth: ${dob}`, 8);
     paragraph(`Policy term: ${model.input.term} years    |    Payment mode: ${policy.mode}${model.input.childAge !== undefined && policy.title.includes('Child') ? `    |    Child age: ${model.input.childAge} years` : ''}`, 8);
     hero(policy);
@@ -292,7 +293,7 @@ export async function createQuotationPdf(options: QuotationOptions, generatedAt 
     pdf.setDrawColor(LINE); pdf.line(LEFT, 279, 194, 279);
     text('PremiumPulse  |  Unofficial sample illustration  |  Not a contract', LEFT, 284, 7, MUTED);
     text(`${page} / ${pages}`, 183, 284, 7, MUTED);
-    text(`Generated ${generatedAt.toISOString().slice(0, 10)}  |  Verify with Shanta Life before purchase`, LEFT, 289, 6.5, MUTED);
+    text(`Generated ${formatDateObjDMY(generatedAt)}  |  Verify with Shanta Life before purchase`, LEFT, 289, 6.5, MUTED);
   }
   return pdf;
 }
