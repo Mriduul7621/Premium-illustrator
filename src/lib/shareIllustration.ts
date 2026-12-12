@@ -5,8 +5,13 @@
  * signature is the SENDING employee's own name, designation,
  * company (Shanta Life Insurance, same for every sender) and
  * contact (collected once, remembered locally — standalone app has
- * no login/profile). Server renders the same template in
- * api/send-illustration.js; tests assert identical text.
+ * no login/profile). Same body for email and WhatsApp; the
+ * Important Note carries no "unofficial" sentence (Mahadi,
+ * 2026-12-13 — the PDF itself carries that note). Bold focus spans
+ * render per channel from one segment template: WhatsApp *span*,
+ * email HTML <strong>span</strong> + plain-text fallback. Server
+ * renders the same template in api/send-illustration.js; tests
+ * assert identical plain + HTML text.
  * UI copy is English (Mahadi, 2026-12-09).
  */
 
@@ -44,25 +49,95 @@ export function illustrationSubject(productName: string): string {
   return `Your "${clean(productName)}" Insurance Policy Illustration`;
 }
 
-export function illustrationBody(productName: string, sender: IllustrationSender): string {
+/**
+ * Mahadi's exact template body — same wording for email and
+ * WhatsApp, one segment source so channel renderings cannot drift.
+ * Important Note wording updated 2026-12-13: no "unofficial"
+ * sentence (the PDF itself carries that note). Bold focus spans
+ * (Mahadi, 2026-12-13): quoted product name, "key features,
+ * benefits, and value", "Important Note:", "Relationship Officer
+ * or Manager", sender name, "Shanta Life Insurance". Nothing else.
+ * Renderings: plain text (email fallback, no markup), WhatsApp
+ * (*span*), email HTML (<strong>span</strong>). Message Preview
+ * renders these same segments so it matches what customers get.
+ */
+export interface BodySegment {
+  text: string;
+  bold?: boolean;
+}
+
+/** Paragraphs of lines of segments; signature is one paragraph, 5 lines. */
+export function illustrationBodySegments(
+  productName: string,
+  sender: IllustrationSender,
+): BodySegment[][][] {
   const product = clean(productName);
+  const t = (text: string): BodySegment => ({ text });
+  const b = (text: string): BodySegment => ({ text, bold: true });
   return [
-    'Dear Valued Customer,',
-    '',
-    'Thank you for your interest in our insurance products.',
-    '',
-    `Please find attached the "${product}" insurance policy illustrations, highlighting the key features, benefits, and value of each product to help you make an informed decision based on your financial goals and protection needs.`,
-    '',
-    'Important Note: This is an unofficial illustration for reference purposes only. Before making any payment or proceeding with the policy, please consult with your concerned Relationship Officer to verify the final policy details and benefits.',
-    '',
-    'We sincerely value your trust and look forward to serving you.',
-    '',
-    'Best Regards,',
-    orDash(sender.name),
-    orDash(sender.designation),
-    'Shanta Life Insurance',
-    orDash(sender.contact),
-  ].join('\n');
+    [[t('Dear Valued Customer,')]],
+    [[t('Thank you for your interest in our insurance products.')]],
+    [[
+      t('Please find attached the '),
+      b(`"${product}"`),
+      t(' insurance policy illustrations, highlighting the '),
+      b('key features, benefits, and value'),
+      t(' of each product to help you make an informed decision based on your financial goals and protection needs.'),
+    ]],
+    [[
+      b('Important Note:'),
+      t(' Before making any payment or proceeding with the policy, please consult with your concerned '),
+      b('Relationship Officer or Manager'),
+      t(' to verify the final policy details and benefits.'),
+    ]],
+    [[t('We sincerely value your trust and look forward to serving you.')]],
+    [
+      [t('Best Regards,')],
+      [b(orDash(sender.name))],
+      [t(orDash(sender.designation))],
+      [b('Shanta Life Insurance')],
+      [t(orDash(sender.contact))],
+    ],
+  ];
+}
+
+function renderTextBody(
+  productName: string,
+  sender: IllustrationSender,
+  bold: (text: string) => string,
+): string {
+  return illustrationBodySegments(productName, sender)
+    .map((paragraph) => paragraph
+      .map((line) => line.map((seg) => (seg.bold ? bold(seg.text) : seg.text)).join(''))
+      .join('\n'))
+    .join('\n\n');
+}
+
+/** Plain-text body (email fallback): no markup, no asterisks. */
+export function illustrationBody(productName: string, sender: IllustrationSender): string {
+  return renderTextBody(productName, sender, (text) => text);
+}
+
+/** WhatsApp body: bold spans wrapped in WhatsApp *markup*. */
+export function illustrationWhatsAppBody(productName: string, sender: IllustrationSender): string {
+  return renderTextBody(productName, sender, (text) => `*${text}*`);
+}
+
+const escapeHtml = (v: string): string => v
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;');
+
+/** Email HTML body: bold spans as <strong>, fields HTML-escaped. */
+export function illustrationEmailHtmlBody(productName: string, sender: IllustrationSender): string {
+  return illustrationBodySegments(productName, sender)
+    .map((paragraph) => `<p>${paragraph
+      .map((line) => line
+        .map((seg) => (seg.bold ? `<strong>${escapeHtml(seg.text)}</strong>` : escapeHtml(seg.text)))
+        .join(''))
+      .join('<br>')}</p>`)
+    .join('\n');
 }
 
 export interface SenderProfile {

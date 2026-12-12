@@ -2,12 +2,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  DESIGNATIONS, canSharePdfFile, illustrationBody, illustrationSubject, isValidEmail,
+  DESIGNATIONS, canSharePdfFile, illustrationBody, illustrationBodySegments,
+  illustrationEmailHtmlBody, illustrationSubject, illustrationWhatsAppBody, isValidEmail,
   loadEmployeeEmail, loadSenderProfile, normalizeBdWhatsAppNumber, profileToSender, saveEmployeeEmail,
   saveSenderProfile, senderDesignation, whatsAppUrl,
 } from '../src/lib/shareIllustration';
 import {
   buildMail, createHandler, illustrationBody as serverBody,
+  illustrationEmailHtmlBody as serverHtmlBody,
   illustrationSubject as serverSubject, validatePayload,
 } from '../api/send-illustration.js';
 
@@ -36,7 +38,7 @@ test('exact body template with sender signature', () => {
     '',
     'Please find attached the "Shanta Surakkha" insurance policy illustrations, highlighting the key features, benefits, and value of each product to help you make an informed decision based on your financial goals and protection needs.',
     '',
-    'Important Note: This is an unofficial illustration for reference purposes only. Before making any payment or proceeding with the policy, please consult with your concerned Relationship Officer to verify the final policy details and benefits.',
+    'Important Note: Before making any payment or proceeding with the policy, please consult with your concerned Relationship Officer or Manager to verify the final policy details and benefits.',
     '',
     'We sincerely value your trust and look forward to serving you.',
     '',
@@ -46,6 +48,90 @@ test('exact body template with sender signature', () => {
     'Shanta Life Insurance',
     '01712345678',
   ].join('\n'));
+});
+
+test('body has no unofficial sentence; new Important Note wording (Mahadi 2026-12-13)', () => {
+  for (const body of [
+    illustrationBody('Plan', sender),
+    illustrationWhatsAppBody('Plan', sender),
+    illustrationEmailHtmlBody('Plan', sender),
+    serverBody('Plan', sender),
+    serverHtmlBody('Plan', sender),
+    illustrationBody('Plan', {}),
+  ]) {
+    assert.ok(!/unofficial/i.test(body), 'body must not mention unofficial');
+  }
+  for (const body of [illustrationBody('Plan', sender), serverBody('Plan', sender), illustrationBody('Plan', {})]) {
+    assert.ok(body.includes(
+      'Important Note: Before making any payment or proceeding with the policy, please consult with your concerned Relationship Officer or Manager to verify the final policy details and benefits.',
+    ));
+    assert.ok(body.endsWith('Shanta Life Insurance\n' + (body.includes('Md Ariful Islam') ? '01712345678' : '—')));
+  }
+});
+
+const EXPECTED_BOLD_SPANS = [
+  '"Shanta Surakkha"',
+  'key features, benefits, and value',
+  'Important Note:',
+  'Relationship Officer or Manager',
+  'Md Ariful Islam',
+  'Shanta Life Insurance',
+];
+
+test('bold spans are exactly the six focus spans, in order (Mahadi 2026-12-13)', () => {
+  const boldTexts = illustrationBodySegments('Shanta Surakkha', sender)
+    .flat(2)
+    .filter((seg) => seg.bold)
+    .map((seg) => seg.text);
+  assert.deepEqual(boldTexts, EXPECTED_BOLD_SPANS);
+});
+
+test('exact WhatsApp body with *bold* markup spans', () => {
+  assert.equal(illustrationWhatsAppBody('Shanta Surakkha', sender), [
+    'Dear Valued Customer,',
+    '',
+    'Thank you for your interest in our insurance products.',
+    '',
+    'Please find attached the *"Shanta Surakkha"* insurance policy illustrations, highlighting the *key features, benefits, and value* of each product to help you make an informed decision based on your financial goals and protection needs.',
+    '',
+    '*Important Note:* Before making any payment or proceeding with the policy, please consult with your concerned *Relationship Officer or Manager* to verify the final policy details and benefits.',
+    '',
+    'We sincerely value your trust and look forward to serving you.',
+    '',
+    'Best Regards,',
+    '*Md Ariful Islam*',
+    'Relationship Officer',
+    '*Shanta Life Insurance*',
+    '01712345678',
+  ].join('\n'));
+  // Stripping markup gives the plain body — wording cannot drift.
+  assert.equal(
+    illustrationWhatsAppBody('Shanta Surakkha', sender).replace(/\*/g, ''),
+    illustrationBody('Shanta Surakkha', sender),
+  );
+});
+
+test('exact email HTML body with <strong> spans; plain fallback has no markup', () => {
+  assert.equal(illustrationEmailHtmlBody('Shanta Surakkha', sender), [
+    '<p>Dear Valued Customer,</p>',
+    '<p>Thank you for your interest in our insurance products.</p>',
+    '<p>Please find attached the <strong>&quot;Shanta Surakkha&quot;</strong> insurance policy illustrations, highlighting the <strong>key features, benefits, and value</strong> of each product to help you make an informed decision based on your financial goals and protection needs.</p>',
+    '<p><strong>Important Note:</strong> Before making any payment or proceeding with the policy, please consult with your concerned <strong>Relationship Officer or Manager</strong> to verify the final policy details and benefits.</p>',
+    '<p>We sincerely value your trust and look forward to serving you.</p>',
+    '<p>Best Regards,<br><strong>Md Ariful Islam</strong><br>Relationship Officer<br><strong>Shanta Life Insurance</strong><br>01712345678</p>',
+  ].join('\n'));
+  const html = illustrationEmailHtmlBody('Shanta Surakkha', sender);
+  assert.equal((html.match(/<strong>/g) || []).length, 6, 'exactly six bold spans');
+  assert.ok(!html.includes('*'), 'no WhatsApp asterisks in HTML');
+  const plain = illustrationBody('Shanta Surakkha', sender);
+  assert.ok(!plain.includes('*') && !plain.includes('<strong>'), 'plain fallback has no markup');
+});
+
+test('email HTML escapes sender/product fields', () => {
+  const html = illustrationEmailHtmlBody('<Plan>', { name: '<b>Evil</b>', designation: 'RO', contact: '01' });
+  assert.ok(!html.includes('<b>Evil</b>'));
+  assert.ok(html.includes('<strong>&lt;b&gt;Evil&lt;/b&gt;</strong>'));
+  assert.ok(html.includes('&lt;Plan&gt;'));
 });
 
 test('missing signature fields show —, never invented; newlines sanitized', () => {
@@ -60,6 +146,8 @@ test('client and server templates produce identical text', () => {
   assert.equal(illustrationSubject('Shanta Surakkha'), serverSubject('Shanta Surakkha'));
   assert.equal(illustrationBody('Shanta Surakkha', sender), serverBody('Shanta Surakkha', sender));
   assert.equal(illustrationBody('Plan', {}), serverBody('Plan', {}));
+  assert.equal(illustrationEmailHtmlBody('Shanta Surakkha', sender), serverHtmlBody('Shanta Surakkha', sender));
+  assert.equal(illustrationEmailHtmlBody('Plan', {}), serverHtmlBody('Plan', {}));
 });
 
 test('signature includes company name for every sender, client and server', () => {
@@ -123,9 +211,13 @@ test('whatsAppUrl normalises BD numbers, picker without phone', () => {
   // Direct-chat URL: normalised number + URL-encoded message text.
   const direct = whatsAppUrl('Dear Valued Customer,\nBest Regards,', '01712345678');
   assert.equal(direct, `https://wa.me/8801712345678?text=${encodeURIComponent('Dear Valued Customer,\nBest Regards,')}`);
-  // WhatsApp message body is the same template text.
-  const url = whatsAppUrl(illustrationBody('Shanta Surakkha', sender), '01712345678');
-  assert.equal(decodeURIComponent(url.split('?text=')[1]), illustrationBody('Shanta Surakkha', sender));
+  // WhatsApp message body carries *bold* markup spans.
+  const body = illustrationWhatsAppBody('Shanta Surakkha', sender);
+  const url = whatsAppUrl(body, '01712345678');
+  assert.equal(decodeURIComponent(url.split('?text=')[1]), body);
+  assert.ok(body.includes('*Important Note:* Before making any payment'));
+  assert.ok(body.includes('*Shanta Life Insurance*'));
+  assert.ok(!/unofficial/i.test(body));
 });
 
 test('canSharePdfFile only when browser supports file share', () => {
@@ -159,6 +251,10 @@ test('share UI copy is English with Message Preview popup (source guard)', () =>
   }
   // No Roman Bangla left in the feature.
   assert.ok(!/pathan|pathalam|apnar|korun|hocche|geche|sathe/i.test(sheet));
+  // WhatsApp sends markup body; preview renders bold segments visibly.
+  assert.ok(sheet.includes('illustrationWhatsAppBody(productName, sender)'));
+  assert.ok(sheet.includes('illustrationBodySegments(productName, sender)'));
+  assert.ok(sheet.includes('<strong key={si}'));
   const api = readFileSync(new URL('../api/send-illustration.js', import.meta.url), 'utf8');
   assert.ok(!/pathan|apnar|korun|hocche|boro/i.test(api));
 });
@@ -191,6 +287,15 @@ test('mail rendered server-side from template, client body ignored', () => {
   assert.equal(mail.replyTo, 'advisor@example.com');
   assert.equal(mail.subject, 'Your "Shanta Surakkha" Insurance Policy Illustration');
   assert.equal(mail.text, illustrationBody('Shanta Surakkha', sender));
+  assert.ok(!/unofficial/i.test(mail.text), 'sent email must not mention unofficial');
+  assert.ok(!mail.text.includes('*') && !mail.text.includes('<strong>'), 'plain fallback has no markup');
+  assert.equal(mail.html, illustrationEmailHtmlBody('Shanta Surakkha', sender));
+  assert.equal((mail.html.match(/<strong>/g) || []).length, 6, 'exactly six bold spans in HTML');
+  assert.ok(!/unofficial/i.test(mail.html));
+  assert.ok(mail.html.includes('<strong>Shanta Life Insurance</strong>'));
+  assert.ok(mail.text.includes(
+    'Important Note: Before making any payment or proceeding with the policy, please consult with your concerned Relationship Officer or Manager to verify the final policy details and benefits.',
+  ));
   assert.equal(mail.attachments[0].filename, goodBody.filename);
   assert.equal(mail.attachments[0].contentType, 'application/pdf');
 });
