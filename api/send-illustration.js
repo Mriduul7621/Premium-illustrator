@@ -6,7 +6,7 @@
  * From = pilot Gmail, Reply-To = employee email from the request.
  *
  * Subject/body are Mahadi's exact template, rendered HERE from the
- * product name + sending employee's name/designation/contact
+ * product name + sending employee's name/designation/company/contact
  * (sanitized) — never a client-supplied body, so the pilot Gmail
  * cannot be used as an arbitrary mailer. Client preview copy:
  * src/lib/shareIllustration.ts — tests assert identical output.
@@ -40,6 +40,7 @@ export function illustrationBody(productName, sender = {}) {
     'Best Regards,',
     orDash(sender.name),
     orDash(sender.designation),
+    'Shanta Life Insurance',
     orDash(sender.contact),
   ].join('\n');
 }

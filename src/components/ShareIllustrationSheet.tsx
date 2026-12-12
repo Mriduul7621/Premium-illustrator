@@ -14,6 +14,7 @@ import {
   isValidEmail,
   loadEmployeeEmail,
   loadSenderProfile,
+  normalizeBdWhatsAppNumber,
   profileToSender,
   saveEmployeeEmail,
   saveSenderProfile,
@@ -41,12 +42,15 @@ const labelClass = 'block text-xs font-black uppercase tracking-wider text-slate
 /**
  * Share sheet for the illustration PDF (Mahadi, 2026-12-09). Message
  * subject/body are Mahadi's exact template with the sending
- * employee's own signature (name/designation/contact collected once,
- * remembered locally). WhatsApp attaches the real PDF via Web Share
- * where supported, otherwise the PDF downloads and WhatsApp opens
- * with the template message to attach it to — never claims the PDF
- * is attached when it is not. Email sends through
- * /api/send-illustration (server renders the same template).
+ * employee's own signature (name/designation/company/contact
+ * collected once, remembered locally). WhatsApp asks for the
+ * customer's number and opens that customer's chat directly
+ * (wa.me/<number>) with the template message ready; the PDF is
+ * pre-generated, downloaded/saved first, and the employee attaches
+ * it in the chat — WhatsApp web cannot attach a file to a specific
+ * chat, so this never claims the PDF is attached when it is not.
+ * The old file-share picker stays as a secondary option. Email
+ * sends through /api/send-illustration (same template server-side).
  * UI copy is English.
  */
 export default function ShareIllustrationSheet({
@@ -63,7 +67,13 @@ export default function ShareIllustrationSheet({
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewFilename, setPreviewFilename] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
+  const [whatsAppNumber, setWhatsAppNumber] = useState('');
+  const [whatsAppError, setWhatsAppError] = useState<string | null>(null);
+  const [whatsAppFallbackUrl, setWhatsAppFallbackUrl] = useState<string | null>(null);
+  const [pdfPreparing, setPdfPreparing] = useState(false);
   const pdfCache = useRef<{ blob: Blob; filename: string } | null>(null);
+  const pdfPromise = useRef<Promise<{ blob: Blob; filename: string }> | null>(null);
+  const pdfToken = useRef(0);
 
   useEffect(() => {
     if (!open) return;
@@ -73,13 +83,28 @@ export default function ShareIllustrationSheet({
     setNote(null);
     setPreviewOpen(false);
     setPreviewFilename(null);
+    setWhatsAppNumber(customerPhone || '');
+    setWhatsAppError(null);
+    setWhatsAppFallbackUrl(null);
     pdfCache.current = null;
+    pdfPromise.current = null;
+    // Pre-generate the PDF as soon as the sheet opens so the WhatsApp
+    // click can download + open the chat synchronously inside the
+    // user gesture (async gaps get downloads/popups blocked on mobile).
+    setPdfPreparing(true);
+    const token = ++pdfToken.current;
+    pdfPromise.current = getPdf()
+      .then((pdf) => { if (pdfToken.current === token) pdfCache.current = pdf; return pdf; })
+      .finally(() => { if (pdfToken.current === token) setPdfPreparing(false); });
+    // A failed pre-generation is retried on click; don't surface it yet.
+    pdfPromise.current.catch(() => { if (pdfToken.current === token) pdfPromise.current = null; });
     setToEmail(customerEmail || '');
     setFromEmail(loadEmployeeEmail(window.localStorage));
     const saved = loadSenderProfile(window.localStorage);
     setProfile(saved);
     setSenderExpanded(!saved.name.trim());
-  }, [open, customerEmail]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, customerEmail, customerPhone]);
 
   // Escape closes the preview popup first, then the sheet.
   useEffect(() => {
@@ -99,8 +124,6 @@ export default function ShareIllustrationSheet({
   const sender = profileToSender(profile);
   const message = illustrationBody(productName, sender);
   const subject = illustrationSubject(productName);
-  const fileShareSupported = typeof navigator !== 'undefined'
-    && canSharePdfFile(navigator, new File(['x'], 'illustration.pdf', { type: 'application/pdf' }));
 
   const updateProfile = (patch: Partial<SenderProfile>) => {
     setProfile((prev) => {
@@ -111,11 +134,99 @@ export default function ShareIllustrationSheet({
   };
 
   const getPdfCached = async () => {
-    if (!pdfCache.current) pdfCache.current = await getPdf();
-    return pdfCache.current;
+    if (pdfCache.current) return pdfCache.current;
+    if (!pdfPromise.current) {
+      pdfPromise.current = getPdf().then((pdf) => { pdfCache.current = pdf; return pdf; });
+    }
+    return pdfPromise.current;
   };
 
-  const handleWhatsApp = async () => {
+  const downloadPdf = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  };
+
+  const ATTACH_NOTE = 'PDF downloaded. In the WhatsApp chat, send the message, then tap the attach icon, choose Document, select the downloaded PDF and send it.';
+
+  // Primary WhatsApp flow (Mahadi, 2026-12-12): open the CUSTOMER's
+  // chat directly — no contact picker — with the message ready.
+  // WhatsApp web cannot attach a file to a specific chat, so the PDF
+  // downloads/saves first and the employee attaches it in the chat.
+  const handleWhatsApp = () => {
+    const normalized = normalizeBdWhatsAppNumber(whatsAppNumber);
+    if (!normalized) {
+      setWhatsAppError('Please enter a valid WhatsApp number (01XXXXXXXXX).');
+      return;
+    }
+    setWhatsAppError(null);
+    setError(null);
+    setNote(null);
+    setWhatsAppFallbackUrl(null);
+    const chatUrl = whatsAppUrl(message, normalized);
+
+    if (Capacitor.isNativePlatform()) {
+      void (async () => {
+        setStatus('working');
+        try {
+          const { blob, filename } = await getPdfCached();
+          const base64 = await blobToBase64(blob);
+          let savedToDocuments = true;
+          try {
+            await Filesystem.writeFile({ path: filename, data: base64, directory: Directory.Documents });
+          } catch {
+            savedToDocuments = false;
+            await Filesystem.writeFile({ path: filename, data: base64, directory: Directory.Cache });
+          }
+          const opened = window.open(chatUrl, '_blank', 'noopener');
+          if (!opened) setWhatsAppFallbackUrl(chatUrl);
+          setNote(savedToDocuments
+            ? 'PDF saved in Documents. In the WhatsApp chat, send the message, then tap the attach icon, choose Document, select the saved PDF and send it.'
+            : ATTACH_NOTE);
+          setStatus('idle');
+        } catch {
+          setError('The PDF could not be created. Please try again.');
+          setStatus('error');
+        }
+      })();
+      return;
+    }
+
+    const cached = pdfCache.current;
+    if (cached) {
+      // Synchronous inside the click gesture: download, then open chat.
+      downloadPdf(cached.blob, cached.filename);
+      const opened = window.open(chatUrl, '_blank', 'noopener');
+      if (!opened) setWhatsAppFallbackUrl(chatUrl);
+      setNote(ATTACH_NOTE);
+      setStatus('idle');
+      return;
+    }
+
+    // PDF still preparing (rare): generate, then download + open. The
+    // async gap may get the popup blocked — the fallback link covers it.
+    void (async () => {
+      setStatus('working');
+      try {
+        const { blob, filename } = await getPdfCached();
+        downloadPdf(blob, filename);
+        const opened = window.open(chatUrl, '_blank', 'noopener');
+        if (!opened) setWhatsAppFallbackUrl(chatUrl);
+        setNote(ATTACH_NOTE);
+        setStatus('idle');
+      } catch {
+        setError('The PDF could not be created. Please try again.');
+        setStatus('error');
+      }
+    })();
+  };
+
+  // Secondary: old file-share path — system picker with the PDF
+  // attached (native Share / Web Share with files) where supported.
+  const handleSharePdfFile = async () => {
     setStatus('working');
     setError(null);
     setNote(null);
@@ -134,15 +245,7 @@ export default function ShareIllustrationSheet({
         setStatus('idle');
         return;
       }
-      // Fallback: download the PDF, open WhatsApp with the message —
-      // the employee attaches the downloaded PDF manually.
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 4000);
-      window.open(whatsAppUrl(message, customerPhone), '_blank', 'noopener');
+      downloadPdf(blob, filename);
       setNote('PDF downloaded — please attach it to the WhatsApp message before sending.');
       setStatus('idle');
     } catch (err) {
@@ -321,23 +424,58 @@ export default function ShareIllustrationSheet({
                 </div>
               )}
             </div>
-            <button
-              onClick={handleWhatsApp}
-              disabled={working}
-              className="w-full rounded-2xl bg-white border border-[#e5e8df] p-4 flex items-center gap-3 text-left hover:border-[#978C21]/50 transition-all cursor-pointer disabled:opacity-60"
-            >
-              <span className="w-11 h-11 rounded-full bg-[#25D366]/15 text-[#128C4B] flex items-center justify-center flex-shrink-0">
-                {working ? <Loader2 className="w-5 h-5 animate-spin" /> : <MessageCircle className="w-5 h-5" />}
-              </span>
-              <span className="min-w-0">
-                <span className="block text-sm font-black text-slate-900">Send on WhatsApp</span>
-                <span className="block text-xs text-slate-600">
-                  {fileShareSupported || Capacitor.isNativePlatform()
-                    ? 'The PDF file will be attached'
-                    : 'The PDF will download — attach it in WhatsApp before sending'}
+            <div className="rounded-2xl bg-white border border-[#e5e8df] p-4">
+              <label htmlFor="share-whatsapp-number" className={labelClass}>Customer WhatsApp Number</label>
+              <input
+                id="share-whatsapp-number"
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
+                placeholder="01XXXXXXXXX"
+                value={whatsAppNumber}
+                onChange={(e) => { setWhatsAppNumber(e.target.value); setWhatsAppError(null); }}
+                className={inputClass}
+              />
+              <p className="mt-1.5 text-[11px] text-slate-500">The message opens directly in this customer&rsquo;s WhatsApp chat.</p>
+              {whatsAppError && (
+                <p className="mt-1.5 text-[11px] font-bold text-red-600" role="alert">{whatsAppError}</p>
+              )}
+              <button
+                onClick={handleWhatsApp}
+                disabled={working}
+                className="mt-3 w-full rounded-2xl bg-[#128C4B] hover:bg-[#0e7a40] p-4 flex items-center gap-3 text-left transition-all cursor-pointer disabled:opacity-60"
+              >
+                <span className="w-11 h-11 rounded-full bg-white/20 text-white flex items-center justify-center flex-shrink-0">
+                  {working ? <Loader2 className="w-5 h-5 animate-spin" /> : <MessageCircle className="w-5 h-5" />}
                 </span>
-              </span>
-            </button>
+                <span className="min-w-0">
+                  <span className="block text-sm font-black text-white">Send on WhatsApp</span>
+                  <span className="block text-xs text-white/85">
+                    {pdfPreparing
+                      ? 'Preparing the PDF…'
+                      : 'Opens this customer\u2019s chat — message ready to send'}
+                  </span>
+                </span>
+              </button>
+              {whatsAppFallbackUrl && (
+                <a
+                  href={whatsAppFallbackUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-3 flex w-full items-center justify-center rounded-full border border-[#128C4B]/40 bg-[#25D366]/10 px-4 py-3 text-xs font-black uppercase tracking-wider text-[#128C4B]"
+                >
+                  Open WhatsApp chat
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={handleSharePdfFile}
+                disabled={working}
+                className="mt-3 text-xs font-bold text-slate-500 underline underline-offset-2 cursor-pointer disabled:opacity-60"
+              >
+                Share the PDF file instead
+              </button>
+            </div>
             <button
               onClick={() => { setView('email'); setError(null); }}
               disabled={working}
