@@ -2,7 +2,8 @@
  * Illustration PDF share helpers (Mahadi, 2026-12-09): WhatsApp +
  * Email share for the quotation PDF, same system across calculators
  * and Agent Hub. Subject/body are Mahadi's exact template; the
- * signature is the SENDING employee's own name, designation and
+ * signature is the SENDING employee's own name, designation,
+ * company (Shanta Life Insurance, same for every sender) and
  * contact (collected once, remembered locally — standalone app has
  * no login/profile). Server renders the same template in
  * api/send-illustration.js; tests assert identical text.
@@ -59,6 +60,7 @@ export function illustrationBody(productName: string, sender: IllustrationSender
     'Best Regards,',
     orDash(sender.name),
     orDash(sender.designation),
+    'Shanta Life Insurance',
     orDash(sender.contact),
   ].join('\n');
 }
@@ -108,11 +110,22 @@ export function saveSenderProfile(storage: Pick<Storage, 'setItem'> | undefined,
   }
 }
 
-/** wa.me link; phone optional (picker opens when omitted). BD numbers normalised. */
+/**
+ * Normalise a Bangladeshi mobile number for WhatsApp.
+ * Accepts 01[3-9]XXXXXXXX, 8801[3-9]XXXXXXXX and +8801[3-9]XXXXXXXX
+ * (spaces/dashes ignored); returns 8801XXXXXXXXX, or null if invalid.
+ */
+export function normalizeBdWhatsAppNumber(value: string | null | undefined): string | null {
+  const digits = String(value ?? '').replace(/\D/g, '');
+  if (/^01[3-9]\d{8}$/.test(digits)) return `88${digits}`;
+  if (/^8801[3-9]\d{8}$/.test(digits)) return digits;
+  return null;
+}
+
+/** wa.me link; phone optional (picker opens when omitted/invalid). BD numbers normalised. */
 export function whatsAppUrl(message: string, phone?: string): string {
-  const digits = (phone || '').replace(/\D/g, '');
-  const intl = digits.startsWith('880') ? digits : digits.startsWith('0') ? `88${digits}` : digits;
-  const base = intl.length >= 11 ? `https://wa.me/${intl}` : 'https://wa.me/';
+  const intl = normalizeBdWhatsAppNumber(phone);
+  const base = intl ? `https://wa.me/${intl}` : 'https://wa.me/';
   return `${base}?text=${encodeURIComponent(message)}`;
 }
 

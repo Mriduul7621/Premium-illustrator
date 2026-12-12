@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   DESIGNATIONS, canSharePdfFile, illustrationBody, illustrationSubject, isValidEmail,
-  loadEmployeeEmail, loadSenderProfile, profileToSender, saveEmployeeEmail,
+  loadEmployeeEmail, loadSenderProfile, normalizeBdWhatsAppNumber, profileToSender, saveEmployeeEmail,
   saveSenderProfile, senderDesignation, whatsAppUrl,
 } from '../src/lib/shareIllustration';
 import {
@@ -43,22 +43,33 @@ test('exact body template with sender signature', () => {
     'Best Regards,',
     'Md Ariful Islam',
     'Relationship Officer',
+    'Shanta Life Insurance',
     '01712345678',
   ].join('\n'));
 });
 
 test('missing signature fields show —, never invented; newlines sanitized', () => {
   const body = illustrationBody('Plan', { name: '', designation: null, contact: undefined });
-  assert.ok(body.endsWith('Best Regards,\n—\n—\n—'));
+  assert.ok(body.endsWith('Best Regards,\n—\n—\nShanta Life Insurance\n—'));
   const injected = illustrationBody('Plan\nBcc: x@y.com', { name: 'A\nB', designation: 'RO', contact: '01' });
   assert.ok(!injected.includes('\nBcc:'));
-  assert.match(injected, /Best Regards,\nA B\nRO\n01$/);
+  assert.match(injected, /Best Regards,\nA B\nRO\nShanta Life Insurance\n01$/);
 });
 
 test('client and server templates produce identical text', () => {
   assert.equal(illustrationSubject('Shanta Surakkha'), serverSubject('Shanta Surakkha'));
   assert.equal(illustrationBody('Shanta Surakkha', sender), serverBody('Shanta Surakkha', sender));
   assert.equal(illustrationBody('Plan', {}), serverBody('Plan', {}));
+});
+
+test('signature includes company name for every sender, client and server', () => {
+  for (const body of [illustrationBody('Plan', sender), serverBody('Plan', sender), illustrationBody('Plan', {})]) {
+    assert.ok(body.includes('\nShanta Life Insurance\n'));
+  }
+  const lines = illustrationBody('Plan', sender).split('\n');
+  assert.deepEqual(lines.slice(-5), [
+    'Best Regards,', 'Md Ariful Islam', 'Relationship Officer', 'Shanta Life Insurance', '01712345678',
+  ]);
 });
 
 test('designation dropdown is Mahadi list in order', () => {
@@ -90,10 +101,28 @@ test('sender profile remembered; Other designation uses free text', () => {
   assert.equal(loadSenderProfile(undefined).name, '');
 });
 
+test('normalizeBdWhatsAppNumber accepts BD mobile forms, rejects invalid', () => {
+  assert.equal(normalizeBdWhatsAppNumber('01712345678'), '8801712345678');
+  assert.equal(normalizeBdWhatsAppNumber('8801712345678'), '8801712345678');
+  assert.equal(normalizeBdWhatsAppNumber('+8801712345678'), '8801712345678');
+  assert.equal(normalizeBdWhatsAppNumber('+880 1712-345678'), '8801712345678');
+  assert.equal(normalizeBdWhatsAppNumber(' 01812 345 678 '), '8801812345678');
+  assert.equal(normalizeBdWhatsAppNumber('01312345678'), '8801312345678');
+  assert.equal(normalizeBdWhatsAppNumber('01912345678'), '8801912345678');
+  for (const bad of ['', '0171234567', '017123456789', '01212345678', '01012345678',
+    '880171234567', '8801212345678', '0212345678', 'abcdefghijk', null, undefined]) {
+    assert.equal(normalizeBdWhatsAppNumber(bad as string), null, `should reject: ${bad}`);
+  }
+});
+
 test('whatsAppUrl normalises BD numbers, picker without phone', () => {
   assert.ok(whatsAppUrl('hi', '01712345678').startsWith('https://wa.me/8801712345678?text='));
   assert.ok(whatsAppUrl('hi', '+880 1712-345678').startsWith('https://wa.me/8801712345678?text='));
   assert.ok(whatsAppUrl('hi').startsWith('https://wa.me/?text='));
+  assert.ok(whatsAppUrl('hi', '01212345678').startsWith('https://wa.me/?text='));
+  // Direct-chat URL: normalised number + URL-encoded message text.
+  const direct = whatsAppUrl('Dear Valued Customer,\nBest Regards,', '01712345678');
+  assert.equal(direct, `https://wa.me/8801712345678?text=${encodeURIComponent('Dear Valued Customer,\nBest Regards,')}`);
   // WhatsApp message body is the same template text.
   const url = whatsAppUrl(illustrationBody('Shanta Surakkha', sender), '01712345678');
   assert.equal(decodeURIComponent(url.split('?text=')[1]), illustrationBody('Shanta Surakkha', sender));
@@ -122,7 +151,9 @@ test('share UI copy is English with Message Preview popup (source guard)', () =>
   for (const label of [
     'Share Illustration PDF', 'Send on WhatsApp', 'Send by Email', 'Customer Email',
     'Your Email (Reply-To)', 'Send Email', 'Message Preview', 'Your Name',
-    'Designation', 'Contact Number', 'Email sent',
+    'Designation', 'Contact Number', 'Email sent', 'Customer WhatsApp Number',
+    'Share the PDF file instead', 'Open WhatsApp chat',
+    'The message opens directly in this customer',
   ]) {
     assert.ok(sheet.includes(label), `missing label: ${label}`);
   }
