@@ -9,8 +9,9 @@ import {
   MAX_PDF_BYTES,
   blobToBase64,
   canSharePdfFile,
-  illustrationBody,
+  illustrationBodySegments,
   illustrationSubject,
+  illustrationWhatsAppBody,
   isValidEmail,
   loadEmployeeEmail,
   loadSenderProfile,
@@ -50,7 +51,9 @@ const labelClass = 'block text-xs font-black uppercase tracking-wider text-slate
  * it in the chat — WhatsApp web cannot attach a file to a specific
  * chat, so this never claims the PDF is attached when it is not.
  * The old file-share picker stays as a secondary option. Email
- * sends through /api/send-illustration (same template server-side).
+ * sends through /api/send-illustration (same template server-side,
+ * HTML bold spans + plain-text fallback). WhatsApp message uses
+ * *bold* markup; Message Preview renders the same bold spans.
  * UI copy is English.
  */
 export default function ShareIllustrationSheet({
@@ -122,7 +125,10 @@ export default function ShareIllustrationSheet({
 
   const productName = planName?.trim() || 'Shanta Life Plan';
   const sender = profileToSender(profile);
-  const message = illustrationBody(productName, sender);
+  // WhatsApp gets *bold* markup; preview renders the same template
+  // segments with visible bold, matching the email HTML customer sees.
+  const message = illustrationWhatsAppBody(productName, sender);
+  const previewSegments = illustrationBodySegments(productName, sender);
   const subject = illustrationSubject(productName);
 
   const updateProfile = (patch: Partial<SenderProfile>) => {
@@ -572,7 +578,20 @@ export default function ShareIllustrationSheet({
             <p className="mt-4 text-[11px] font-black uppercase tracking-wider text-slate-500">Subject</p>
             <p className="mt-1 text-sm font-bold text-slate-900">{subject}</p>
             <p className="mt-4 text-[11px] font-black uppercase tracking-wider text-slate-500">Message</p>
-            <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-slate-800">{message}</p>
+            <div className="mt-1 space-y-3 text-sm leading-relaxed text-slate-800">
+              {previewSegments.map((paragraph, pi) => (
+                <p key={pi}>
+                  {paragraph.map((line, li) => (
+                    <React.Fragment key={li}>
+                      {li > 0 && <br />}
+                      {line.map((seg, si) => (seg.bold
+                        ? <strong key={si} className="font-black">{seg.text}</strong>
+                        : <React.Fragment key={si}>{seg.text}</React.Fragment>))}
+                    </React.Fragment>
+                  ))}
+                </p>
+              ))}
+            </div>
             <p className="mt-4 flex items-center gap-2 rounded-xl bg-[#FFF8F0] border border-[#e5e8df] px-3 py-2.5 text-xs text-slate-700">
               <Paperclip className="w-4 h-4 flex-shrink-0 text-[#F37021]" />
               {previewLoading ? 'Preparing attachment…' : previewFilename || 'Illustration PDF'}

@@ -8,8 +8,12 @@
  * Subject/body are Mahadi's exact template, rendered HERE from the
  * product name + sending employee's name/designation/company/contact
  * (sanitized) — never a client-supplied body, so the pilot Gmail
- * cannot be used as an arbitrary mailer. Client preview copy:
- * src/lib/shareIllustration.ts — tests assert identical output.
+ * cannot be used as an arbitrary mailer. Same wording as WhatsApp;
+ * the Important Note carries no "unofficial" sentence (Mahadi,
+ * 2026-12-13 — the attached PDF itself carries that note). Email
+ * sends HTML (<strong> bold spans) + plain-text fallback from one
+ * segment template. Client copy: src/lib/shareIllustration.ts —
+ * tests assert identical plain + HTML output.
  */
 
 const MAX_PDF_BYTES = 3 * 1024 * 1024; // Vercel body cap ~4.5 MB incl. base64
@@ -24,25 +28,70 @@ export function illustrationSubject(productName) {
   return `Your "${clean(productName)}" Insurance Policy Illustration`;
 }
 
-export function illustrationBody(productName, sender = {}) {
+/**
+ * Mahadi's exact template as segments — same wording as WhatsApp,
+ * one source so plain/HTML renderings cannot drift. Important Note
+ * carries no "unofficial" sentence (Mahadi, 2026-12-13). Bold focus
+ * spans: quoted product name, "key features, benefits, and value",
+ * "Important Note:", "Relationship Officer or Manager", sender
+ * name, "Shanta Life Insurance". Nothing else.
+ * Paragraphs of lines of segments; signature is one paragraph.
+ */
+function illustrationBodySegments(productName, sender = {}) {
   const product = clean(productName);
+  const t = (text) => ({ text });
+  const b = (text) => ({ text, bold: true });
   return [
-    'Dear Valued Customer,',
-    '',
-    'Thank you for your interest in our insurance products.',
-    '',
-    `Please find attached the "${product}" insurance policy illustrations, highlighting the key features, benefits, and value of each product to help you make an informed decision based on your financial goals and protection needs.`,
-    '',
-    'Important Note: This is an unofficial illustration for reference purposes only. Before making any payment or proceeding with the policy, please consult with your concerned Relationship Officer to verify the final policy details and benefits.',
-    '',
-    'We sincerely value your trust and look forward to serving you.',
-    '',
-    'Best Regards,',
-    orDash(sender.name),
-    orDash(sender.designation),
-    'Shanta Life Insurance',
-    orDash(sender.contact),
-  ].join('\n');
+    [[t('Dear Valued Customer,')]],
+    [[t('Thank you for your interest in our insurance products.')]],
+    [[
+      t('Please find attached the '),
+      b(`"${product}"`),
+      t(' insurance policy illustrations, highlighting the '),
+      b('key features, benefits, and value'),
+      t(' of each product to help you make an informed decision based on your financial goals and protection needs.'),
+    ]],
+    [[
+      b('Important Note:'),
+      t(' Before making any payment or proceeding with the policy, please consult with your concerned '),
+      b('Relationship Officer or Manager'),
+      t(' to verify the final policy details and benefits.'),
+    ]],
+    [[t('We sincerely value your trust and look forward to serving you.')]],
+    [
+      [t('Best Regards,')],
+      [b(orDash(sender.name))],
+      [t(orDash(sender.designation))],
+      [b('Shanta Life Insurance')],
+      [t(orDash(sender.contact))],
+    ],
+  ];
+}
+
+/** Plain-text body (email fallback): no markup, no asterisks. */
+export function illustrationBody(productName, sender = {}) {
+  return illustrationBodySegments(productName, sender)
+    .map((paragraph) => paragraph
+      .map((line) => line.map((seg) => seg.text).join(''))
+      .join('\n'))
+    .join('\n\n');
+}
+
+const escapeHtml = (v) => v
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;');
+
+/** Email HTML body: bold spans as <strong>, fields HTML-escaped. */
+export function illustrationEmailHtmlBody(productName, sender = {}) {
+  return illustrationBodySegments(productName, sender)
+    .map((paragraph) => `<p>${paragraph
+      .map((line) => line
+        .map((seg) => (seg.bold ? `<strong>${escapeHtml(seg.text)}</strong>` : escapeHtml(seg.text)))
+        .join(''))
+      .join('<br>')}</p>`)
+    .join('\n');
 }
 
 export function isValidEmail(value) {
@@ -82,6 +131,7 @@ export function buildMail(body, from) {
     replyTo: String(body.replyTo).trim(),
     subject: illustrationSubject(body.productName),
     text: illustrationBody(body.productName, sender),
+    html: illustrationEmailHtmlBody(body.productName, sender),
     attachments: [{
       filename: String(body.filename),
       content: Buffer.from(body.pdfBase64, 'base64'),
