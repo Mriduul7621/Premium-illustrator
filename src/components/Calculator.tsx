@@ -273,6 +273,19 @@ export default function Calculator() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [appState]);
 
+  const wizardStepMountedRef = useRef(false);
+  useEffect(() => {
+    // Each wizard step opens from the top of the page (Mahadi,
+    // 2026-12-13): Next, Back and step-bar taps must not carry the
+    // previous step's scroll position into the new step. Instant,
+    // not smooth, so the new step never appears mid-page.
+    if (!wizardStepMountedRef.current) {
+      wizardStepMountedRef.current = true;
+      return;
+    }
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, [wizardStep]);
+
   useEffect(() => {
     if (!input.dob) return;
     try {
