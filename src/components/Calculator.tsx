@@ -12,6 +12,7 @@ import {
   FileText, Printer, Download, BarChart3, Scale, Menu
 } from 'lucide-react';
 import { cn, formatCurrency } from '../lib/utils';
+import { comboExtraPremium, comboPayablePerPayment } from '../lib/comboPremium';
 import { calculatePremiums, calculateSDPPResult, calculateProjection, calculateSAFromPremium, ageNearestBirthday } from '../services/calculator';
 import { runSDPPCalculations } from '../services/sdpCalculator';
 import { CalculationInput, CalculationResult, PlanFrequency, Gender, SDPPResult, ProjectionRow, SDPPPlan } from '../data/types';
@@ -565,7 +566,9 @@ export default function Calculator() {
       },
     ];
 
-    if (input.hasAccidentalProtection) {
+    if (selectedProductId === 'sspe') {
+      benefits.push({ label: 'Accidental Death Benefit (inbuilt)', value: formatCurrency(baseBenefit + Math.min(baseBenefit, 10000000)), desc: 'Total incl. natural death cover' });
+    } else if (input.hasAccidentalProtection && !selectedProductId.startsWith('scep_single_')) {
       benefits.push({ label: 'Accidental Death Benefit', value: formatCurrency(accidentalBenefit), desc: '200% Payout Benefit' });
     }
 
@@ -584,7 +587,7 @@ export default function Calculator() {
       });
     }
 
-    if (input.hasCIClassic || input.hasCIStandard) {
+    if ((input.hasCIClassic || input.hasCIStandard) && !isSinglePremiumProduct) {
       benefits.push({ label: 'Critical Illness Benefit', value: formatCurrency(ciBenefit), desc: '50% of SA (Max 30L)' });
     }
 
@@ -679,7 +682,7 @@ export default function Calculator() {
 
   const renderInputs = () => {
     const primaryPayable = selectedProduct?.totalPremium?.[input.paymentMethod] || 0;
-    const totalPayableAmount = isComboEnabled ? primaryPayable + (comboSdppDeposit || 0) : primaryPayable;
+    const totalPayableAmount = isComboEnabled ? primaryPayable + comboPayablePerPayment(sdppComboData, comboSdppDeposit || 0) : primaryPayable;
 
     // Progressive Step Completion Flags
     const isStep1Complete = Boolean(input.dob && input.gender && input.age > 0);
@@ -1696,6 +1699,14 @@ export default function Calculator() {
                           </>
                         );
                       })()}
+                    </div>
+                  )}
+
+                  {sdppComboData && comboExtraPremium(sdppComboData) > 0 && (
+                    <div className="p-3.5 rounded-2xl border border-brand-primary/30 bg-brand-primary/5 space-y-1.5 text-xs font-bold text-slate-700">
+                      <div className="flex justify-between"><span>Basic deposit</span><span className="font-mono">{formatCurrency(comboSdppDeposit || 0)}</span></div>
+                      <div className="flex justify-between"><span>Extra premium (CI + hospital)</span><span className="font-mono">{formatCurrency(comboExtraPremium(sdppComboData))}</span></div>
+                      <div className="flex justify-between border-t border-brand-primary/20 pt-1.5 text-slate-900"><span>SDPP total payable</span><span className="font-mono">{formatCurrency(comboPayablePerPayment(sdppComboData, comboSdppDeposit || 0))}</span></div>
                     </div>
                   )}
 

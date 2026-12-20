@@ -241,7 +241,7 @@ export function calculatePremiums(input: CalculationInput): (CalculationResult |
     let ciClassicYearly = 0;
     let ciStandardYearly = 0;
 
-    if (hasAccidentalProtection && !isSSPE) {
+    if (hasAccidentalProtection && !isSinglePremiumPlan) {
       const riderSA = Math.min(sumAssured, ACCIDENTAL_MAX_SA);
       adbYearly = (accidentalRateForAge(age) * riderSA) / 1000;
     }
@@ -249,7 +249,7 @@ export function calculatePremiums(input: CalculationInput): (CalculationResult |
     // CI Eligibility - Coverage is 50% of Sum Assured, max 15 Lakh (15,00,000)
     // per the Rider Brochure. Shared rider rules live in data/ciDiseases so
     // pricing, the app and the report agree.
-    const isCIEligible = !isSSPE && isCiRiderEligible(sumAssured);
+    const isCIEligible = !isSinglePremiumPlan && isCiRiderEligible(sumAssured);
     const ciCoverage = ciCoverageAmount(sumAssured);
     if (hasCIClassic && isCIEligible) {
       ciClassicYearly = (getCIRate(age, term, gender, 'Classic') * ciCoverage) / 1000;

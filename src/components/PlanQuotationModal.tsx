@@ -6,6 +6,7 @@ import {
   AlertCircle, ChevronRight, Award, Check, Building2, Scale
 } from 'lucide-react';
 import { cn, formatCurrency } from '../lib/utils';
+import { comboExtraPremium, comboPayablePerPayment } from '../lib/comboPremium';
 import { CalculationInput, CalculationResult, SDPPResult, ProjectionRow } from '../data/types';
 import { createQuotationPdf, quotationFilename } from '../lib/quotationPdf';
 import ShareIllustrationSheet from './ShareIllustrationSheet';
@@ -425,7 +426,7 @@ export default function PlanQuotationModal({
                       COMBINED TOTAL ({input.paymentMethod.toUpperCase()})
                     </div>
                     <div className="text-3xl sm:text-4xl font-black font-mono tracking-tight text-brand-primary drop-shadow-sm">
-                      {formatCurrency((selectedProduct?.totalPremium?.[input.paymentMethod] || 0) + (comboSdppDeposit || 0))}
+                      {formatCurrency((selectedProduct?.totalPremium?.[input.paymentMethod] || 0) + comboPayablePerPayment(sdppComboData, comboSdppDeposit || 0))}
                     </div>
                   </div>
 
@@ -447,10 +448,10 @@ export default function PlanQuotationModal({
                         <div className="font-bold text-slate-300 uppercase text-[10px] tracking-wide">
                           POLICY 2: SHANTA SDPP - {comboSdppPlan.toUpperCase()}
                         </div>
-                        <div className="text-[10px] text-slate-400 font-medium">{comboSdppPaymentMethod} Deposit</div>
+                        <div className="text-[10px] text-slate-400 font-medium">{comboSdppPaymentMethod} Deposit{comboExtraPremium(sdppComboData) > 0 ? ` ${formatCurrency(comboSdppDeposit || 0)} + Extra premium ${formatCurrency(comboExtraPremium(sdppComboData))}` : ''}</div>
                       </div>
                       <div className="font-mono font-black text-sm text-white">
-                        {formatCurrency(comboSdppDeposit || 0)}
+                        {formatCurrency(comboPayablePerPayment(sdppComboData, comboSdppDeposit || 0))}
                       </div>
                     </div>
                   </div>

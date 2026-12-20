@@ -266,16 +266,20 @@ export function buildQuotationModel(options: QuotationOptions): QuotationModel {
     if (input.hasCIClassic && input.hasCIStandard) throw new Error('Please select only one Critical Illness rider and recalculate.');
     const mode = input.paymentMethod;
     const count = mode === 'Single' ? 1 : paymentsPerYear(mode) * input.term;
+    const noRiderPlan = product.productId === 'sspe' || product.productId.startsWith('scep_single_');
+    const hasAccidental = input.hasAccidentalProtection && !noRiderPlan;
+    const hasCi = (input.hasCIClassic || input.hasCIStandard) && !noRiderPlan;
     const premiumRows = [['Basic policy', quoteMoney(product.basePremium[mode])]];
-    if (input.hasAccidentalProtection) premiumRows.push(['Accidental protection rider', quoteMoney(product.adbPremium?.[mode] ?? 0)]);
-    if (input.hasCIClassic) premiumRows.push(['Critical illness - Classic', quoteMoney(product.ciClassicPremium?.[mode] ?? 0)]);
-    if (input.hasCIStandard) premiumRows.push(['Critical illness - Standard', quoteMoney(product.ciStandardPremium?.[mode] ?? 0)]);
+    if (hasAccidental) premiumRows.push(['Accidental protection rider', quoteMoney(product.adbPremium?.[mode] ?? 0)]);
+    if (input.hasCIClassic && !noRiderPlan) premiumRows.push(['Critical illness - Classic', quoteMoney(product.ciClassicPremium?.[mode] ?? 0)]);
+    if (input.hasCIStandard && !noRiderPlan) premiumRows.push(['Critical illness - Standard', quoteMoney(product.ciStandardPremium?.[mode] ?? 0)]);
     premiumRows.push(['Total payable', quoteMoney(product.totalPremium[mode])]);
     // Natural death: SSPE pays its maturity benefit (its input amount is the
     // premium, not a sum assured); other plans pay the sum assured.
     const naturalDeathAmount = product.productId === 'sspe' ? (product.maturityValue ?? input.sumAssured) : input.sumAssured;
     const benefits = [['Natural death cover', quoteMoney(naturalDeathAmount)]];
-    if (input.hasAccidentalProtection) benefits.push(
+    if (product.productId === 'sspe') benefits.push(['Accidental death cover (inbuilt, total)', quoteMoney(naturalDeathAmount + Math.min(naturalDeathAmount, 10000000))]);
+    if (hasAccidental) benefits.push(
       // Accidental rider pays the rider SA (base SA capped at BDT 50 lakh) on
       // top of the base cover; medical reimbursement is 15% of the main
       // policy amount, capped at BDT 5,00,000 (Rider Brochure).
@@ -283,7 +287,7 @@ export function buildQuotationModel(options: QuotationOptions): QuotationModel {
       ['Accidental permanent total / partial disability', `${quoteMoney(Math.min(input.sumAssured, 5000000))} each, subject to limits`],
       ['Accidental medical reimbursement', `Up to ${quoteMoney(Math.min(input.sumAssured * 0.15, 500000))}`],
     );
-    if ((input.hasCIClassic || input.hasCIStandard) && input.sumAssured >= 200000) benefits.push(['Critical illness coverage', quoteMoney(input.ciCoverage || ciCoverageAmount(input.sumAssured))]);
+    if (hasCi && input.sumAssured >= 200000) benefits.push(['Critical illness coverage', quoteMoney(input.ciCoverage || ciCoverageAmount(input.sumAssured))]);
     if (product.productId.startsWith('scep')) {
       const stipend = Number(product.productId.split('_').pop()) / 100;
       benefits.push(['Monthly education stipend on covered parental death', quoteMoney(input.sumAssured * stipend)], ['Waiver of premium', 'Subject to covered event and policy terms']);
@@ -306,16 +310,18 @@ export function buildQuotationModel(options: QuotationOptions): QuotationModel {
     if (rebate > 0) survivalRows.push(['Tax rebate (10% of yearly premium)', `Up to ${quoteMoney(rebate)} / year`]);
     survivalRows.push([HOSPITAL_LABEL, HOSPITAL_VALUE]);
     const uncertaintyRows: string[][] = [];
-    const ciCover = (input.hasCIClassic || input.hasCIStandard) && input.sumAssured >= 200000
+    const ciCover = hasCi && input.sumAssured >= 200000
       ? (input.ciCoverage || ciCoverageAmount(input.sumAssured)) : 0;
     if (ciCover > 0) uncertaintyRows.push([`Critical illness — ${input.hasCIClassic ? 'Classic' : 'Standard'}`, `Up to ${quoteMoney(ciCover)}`]);
-    if (input.hasAccidentalProtection) uncertaintyRows.push(
+    if (product.productId === 'sspe') uncertaintyRows.push(['Accidental death cover (inbuilt, total)', quoteMoney(naturalDeathAmount + Math.min(naturalDeathAmount, 10000000))]);
+    if (hasAccidental) uncertaintyRows.push(
       ['Accidental medical reimbursement', `Up to ${quoteMoney(Math.min(input.sumAssured * 0.15, 500000))}`],
       ['Accidental permanent total disability (APTD)', quoteMoney(Math.min(input.sumAssured, 5000000))],
       ['Accidental permanent partial disability (APPD)', `Up to ${quoteMoney(Math.min(input.sumAssured, 5000000))}`],
     );
     const deathRows = [['Natural death cover', quoteMoney(naturalDeathAmount)]];
-    if (input.hasAccidentalProtection) deathRows.push(['Accidental death cover (total)', quoteMoney(input.sumAssured + Math.min(input.sumAssured, 5000000))]);
+    if (product.productId === 'sspe') deathRows.push(['Accidental death cover (inbuilt, total)', quoteMoney(naturalDeathAmount + Math.min(naturalDeathAmount, 10000000))]);
+    if (hasAccidental) deathRows.push(['Accidental death cover (total)', quoteMoney(input.sumAssured + Math.min(input.sumAssured, 5000000))]);
     if (product.productId.startsWith('scep')) {
       const stipend = Number(product.productId.split('_').pop()) / 100;
       deathRows.push(
@@ -353,12 +359,12 @@ export function buildQuotationModel(options: QuotationOptions): QuotationModel {
       pairTable('Survival / maturity benefits', maturity, 'Subject to survival, policy status and official policy terms. Staged payouts are not additional to the full sum assured.'),
     ];
     if (mode !== 'Single') schedules.push({ title: 'Other payment frequencies', columns: ['Payment mode', 'Total premium per payment'], rows: (['Monthly', 'Quarterly', 'Half-yearly', 'Yearly'] as const).map(frequency => [frequency === mode ? `${frequency} (selected)` : frequency, quoteMoney(product.totalPremium[frequency])]), note: 'Each mode has its own pricing; annual payment is not necessarily the selected modal premium multiplied by payments per year.' });
-    const ciType = input.hasCIClassic ? 'classic' : input.hasCIStandard ? 'standard' : undefined;
+    const ciType = noRiderPlan ? undefined : input.hasCIClassic ? 'classic' : input.hasCIStandard ? 'standard' : undefined;
     const ciPremium = ciType === 'classic' ? product.ciClassicPremium?.[mode] : ciType === 'standard' ? product.ciStandardPremium?.[mode] : 0;
     const criticalIllness: QuoteCriticalIllness | undefined = ciType && input.sumAssured >= 200000 && (ciPremium ?? 0) > 0
       ? { type: ciType, coverage: input.ciCoverage || ciCoverageAmount(input.sumAssured) }
       : undefined;
-    policies.push({ criticalIllness, title: product.productName, mode, premium: product.totalPremium[mode], totalPaid: product.totalPremium[mode] * count, coverage: input.sumAssured, isSDPP: false, benefits: benefitParts, summary, schedules });
+    policies.push({ criticalIllness, title: product.productName, mode, premium: product.totalPremium[mode], totalPaid: product.totalPremium[mode] * count, coverage: naturalDeathAmount, isSDPP: false, benefits: benefitParts, summary, schedules });
   }
   if (options.isComboEnabled && !isSDPP) {
     if (!options.sdppComboData) throw new Error('The combination calculation is missing. Please recalculate.');
