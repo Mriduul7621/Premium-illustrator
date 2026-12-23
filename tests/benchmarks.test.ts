@@ -57,17 +57,30 @@ test('Endowment surrender value is net of the Tk 200 fee', () => {
   assert.equal(rows[9].surrenderValue, 540800); // table 541,000 - 200
 });
 
-test('ETI: surplus is surrender value minus rate x remaining years (certificate method)', () => {
+test('ETI: surplus is surrender value minus rate only, no x remaining years (Mahadi 2026-12-23)', () => {
+  // Rate by attained age x remaining-term column, full-tenure rate.
   const rows = proj('endowment', { age: 30, term: 15, sumAssured: 1000000 });
+  assert.equal(rows[0].etiCoverage, 0); // needs premiums paid >= 2 years
   assert.equal(rows[1].etiCoverage, 1000000);
-  assert.equal(rows[1].etiSurplus, 53890); // 67,800 - 1.07 x 13 x 1,000
-  assert.equal(rows[4].etiSurplus, 188300); // 200,800 - 1.25 x 10 x 1,000
+  assert.equal(rows[1].etiSurplus, 66730); // 67,800 - 1.07 x 1,000 (no x13)
+  assert.equal(rows[4].etiSurplus, 199550); // 200,800 - 1.25 x 1,000 (no x10)
 });
 
 test('ETI: when the surrender value cannot fund full cover, cover reduces and no cash is returned', () => {
-  const rows = proj('endowment', { age: 50, term: 20, sumAssured: 1000000 });
-  assert.ok(rows[1].etiCoverage < 1000000, `expected reduced cover, got ${rows[1].etiCoverage}`);
+  // Attained 52, rem 18, rate 12.16, surrender 45 < cost 5 x 12.16 = 60.80,
+  // so cover reduces to floor(45 / 12.16) x 1,000 = 3,000.
+  const rows = proj('endowment', { age: 50, term: 20, sumAssured: 5000 });
+  assert.equal(rows[1].etiCoverage, 3000);
   assert.equal(rows[1].etiSurplus, 0);
+});
+
+test('ETI Mahadi example: SCEP SA 241,000 issue 43 term 10, ETI year 2 attained 45', () => {
+  // Rate 3.61 full tenure, NO x8: cost 241 x 3.61 = 870.01;
+  // surrender 26,551 - 870.01 = 25,680.99 -> cash 25,680, full cover.
+  const rows = proj('scep_3', { age: 43, term: 10, sumAssured: 241000, paymentMethod: 'Monthly' });
+  assert.equal(rows[1].surrenderValue, 26551);
+  assert.equal(rows[1].etiCoverage, 241000);
+  assert.equal(rows[1].etiSurplus, 25680);
 });
 
 test('S3PP paid-up deducts the stage paid at the stage year itself', () => {
@@ -120,4 +133,41 @@ test('CP (Critical Protection) rates match the official rate chart (Nov 2026)', 
 test('SCEP 2% age 36 term 12 rate is 80.51 (certificate + official rate chart)', async () => {
   const { SCEP_2_ANNUAL_RATES } = await import('../src/data/rates');
   assert.equal(SCEP_2_ANNUAL_RATES[36][12], 80.51);
+});
+
+test('ETI all products: no-multiply attained-age system, none where no ETI (Mahadi 2026-12-23)', () => {
+  // S3PP (own ETI table): age 30, term 15, SA 10,00,000. Year 2 attained
+  // 32 x rem 13 rate 1.07 -> cost 1,070, cash 67,800 - 1,070 = 66,730.
+  // Year 5 attained 35 x rem 10 rate 1.25 -> 25,800 - 1,250 = 24,550.
+  const s3 = proj('s3pp', { age: 30, term: 15, sumAssured: 1000000 });
+  assert.equal(s3[0].etiCoverage, 0);
+  assert.equal(s3[1].etiCoverage, 1000000);
+  assert.equal(s3[1].etiSurplus, 66730);
+  assert.equal(s3[4].etiSurplus, 24550);
+  // S4PP (own ETI table): age 30, term 16, SA 10,00,000. Year 2 attained
+  // 32 x rem 14 rate 1.13 -> cash 63,800 - 1,130 = 62,670. Year 5
+  // attained 35 x rem 11 rate 1.32 -> 82,800 - 1,320 = 81,480.
+  const s4 = proj('s4pp', { age: 30, term: 16, sumAssured: 1000000 });
+  assert.equal(s4[0].etiCoverage, 0);
+  assert.equal(s4[1].etiCoverage, 1000000);
+  assert.equal(s4[1].etiSurplus, 62670);
+  assert.equal(s4[4].etiSurplus, 81480);
+  // SCEP 1%/2% variants share the SCEP ETI path (Mahadi example figures).
+  for (const id of ['scep_1', 'scep_2']) {
+    const rows = proj(id, { age: 43, term: 10, sumAssured: 241000, paymentMethod: 'Monthly' });
+    assert.equal(rows[1].etiCoverage, 241000, id);
+    assert.equal(rows[1].etiSurplus, 25680, id);
+  }
+  // Products without ETI stay none at every year: SSPE, SCEP Single, SDPP.
+  for (const [id, input] of [
+    ['sspe', { age: 30, term: 10, sumAssured: 500000, paymentMethod: 'Single' }],
+    ['scep_single_1', { age: 30, term: 10, sumAssured: 1000000, paymentMethod: 'Single' }],
+    ['scep_single_2', { age: 30, term: 10, sumAssured: 1000000, paymentMethod: 'Single' }],
+    ['scep_single_3', { age: 30, term: 10, sumAssured: 1000000, paymentMethod: 'Single' }],
+    ['sdpp', { age: 30, term: 10, sumAssured: 1000000 }],
+    ['sdpp_elite', { age: 30, term: 10, sumAssured: 1000000 }],
+  ] as Array<[string, Partial<CalculationInput>]>) {
+    const rows = proj(id, input);
+    assert.ok(rows.every(r => r.etiCoverage === 0 && r.etiSurplus === 0), `${id} must have no ETI`);
+  }
 });

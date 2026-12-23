@@ -106,8 +106,12 @@ export function calculateProjection(input: CalculationInput, selectedProductId: 
 
   const isSSPEProduct = selectedProductId === 'sspe';
   const isScepSingle = selectedProductId.startsWith('scep_single');
+  const isSDPPProduct = selectedProductId === 'sdpp' || selectedProductId.startsWith('sdpp_');
   // SSPE and SCEP-Single certificates: RPU/ETI are NOT available.
-  const nonForfeitureAvailable = !isSSPEProduct && !isScepSingle;
+  // SDPP has no paid-up/ETI either (cash surrender only) - engine guard so
+  // no caller path can ever price ETI on these products (Mahadi 2026-12-23:
+  // ETI system applies to all products that have ETI, none that don't).
+  const nonForfeitureAvailable = !isSSPEProduct && !isScepSingle && !isSDPPProduct;
   // SSPE has NO policy loan; all other illustrated products allow up to
   // 80% of CSV from the 4th policy year.
   const loanAvailable = !isSSPEProduct;
@@ -149,27 +153,29 @@ export function calculateProjection(input: CalculationInput, selectedProductId: 
 
     const paidUpValue = nonForfeitureAvailable && t >= 2 ? Math.max(0, Math.ceil((sumAssured * rpuFactor) - partialMaturitiesPaid)) : 0;
 
-    // ETI (Extended Term Insurance), certificate method: the ETI rate is an
-    // ANNUAL rate per BDT 1,000, so keeping the full cover to the original
-    // maturity date costs rate x remaining years x SA/1,000, paid out of the
-    // net surrender value. Any balance is returned in cash; if the surrender
-    // value cannot fund the full cover, the ETI cover reduces instead and
-    // there is no cash back.
+    // ETI (Extended Term Insurance): the chart rate (attained age at ETI
+    // time x remaining-term column) is per BDT 1,000 for the FULL ETI
+    // tenure - Mahadi final instruction 2026-12-23: do NOT multiply by
+    // remaining years. Keeping the full cover to the original maturity
+    // date costs rate x SA/1,000, paid out of the net surrender value.
+    // Any balance is returned in cash; if the surrender value cannot fund
+    // the full cover, the ETI cover reduces instead and there is no cash
+    // back. ETI needs premiums paid >= 2 years.
     const remTerm = term - t;
     let etiCoverage = 0;
     let etiDurationStr = '—';
     let etiSurplus = 0;
 
-    if (nonForfeitureAvailable && surrenderValue > 0 && remTerm > 0) {
+    if (nonForfeitureAvailable && t >= 2 && surrenderValue > 0 && remTerm > 0) {
       const activeEtiTable = selectedProductId === 's4pp' ? S4PP_ETI_RATES : (selectedProductId === 's3pp' ? S3PP_ETI_RATES : ETI_RATES);
       const rateFull = activeEtiTable[age + t]?.[remTerm];
       if (rateFull) {
-        const costFull = (sumAssured / 1000) * rateFull * remTerm;
+        const costFull = (sumAssured / 1000) * rateFull;
         if (surrenderValue >= costFull) {
           etiCoverage = sumAssured;
           etiSurplus = Math.floor(surrenderValue - costFull);
         } else {
-          etiCoverage = Math.floor(surrenderValue / (rateFull * remTerm)) * 1000;
+          etiCoverage = Math.floor(surrenderValue / rateFull) * 1000;
           etiSurplus = 0;
         }
         etiDurationStr = "+" + etiSurplus.toLocaleString();

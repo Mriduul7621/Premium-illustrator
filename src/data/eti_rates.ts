@@ -1,4 +1,4 @@
-// Annual ETI rates per 1,000 SA for Endowment plan and other plans
+// ETI rates per 1,000 SA for the full ETI tenure (Mahadi 2026-12-23: no x remaining years) for Endowment plan and other plans
 export const ETI_RATES: Record<number, Record<number, number>> = {
   0: { 1: 0.16, 2: 0.16, 3: 0.16, 4: 0.16, 5: 0.17, 6: 0.17, 7: 0.17, 8: 0.18, 9: 0.18, 10: 0.18, 11: 0.19, 12: 0.19, 13: 0.19, 14: 0.2, 15: 0.2, 16: 0.2, 17: 0.21, 18: 0.21, 19: 0.21, 20: 0.22, 21: 0.22, 22: 0.22, 23: 0.23 },
   1: { 1: 0.16, 2: 0.16, 3: 0.17, 4: 0.17, 5: 0.17, 6: 0.18, 7: 0.18, 8: 0.18, 9: 0.19, 10: 0.19, 11: 0.19, 12: 0.2, 13: 0.2, 14: 0.2, 15: 0.21, 16: 0.21, 17: 0.21, 18: 0.22, 19: 0.22, 20: 0.22, 21: 0.23, 22: 0.23, 23: 0.24 },
