@@ -213,7 +213,7 @@ for (const scenario of ['elite', 'prime', 'signature', 'long', 'combo', 'single'
       expect(pages[3]).toContain('Important information & next steps');
       expect(content).toContain('7%');
       expect(content).toContain('9%');
-      expect(content).toContain('8% assumed rate');
+      expect(content).toContain('7% assumed rate');
     }
     if (scenario === 'combo') {
       // Two policies (info + year-by-year + breakdown each) + Important information.
@@ -232,9 +232,8 @@ for (const scenario of ['elite', 'prime', 'signature', 'long', 'combo', 'single'
     }
     if (scenario === 'elite') {
       expect(content).toContain('BDT 15,87,941');
-      expect(content).toContain('BDT 19,26,253');
-      expect(content).toContain('BDT 21,80,227');
-      expect(content).toContain('BDT 21,13,539');
+      expect(content).toContain('BDT 19,17,211');
+      expect(content).toContain('BDT 21,69,896');
     }
     if (scenario === 'combo') {
       expect(content).toContain('POLICY 1 OF 2');
@@ -307,8 +306,8 @@ test('full customer journey: calculate an endowment plan, download the report an
   const content = (await inspectPdf(new Uint8Array(await readFile((await download.path())!)))).join(' ');
   expect(content).toContain('Shanta Endowment Plan');
   expect(content).toContain('Mahadi Hasan');
-  expect(content).toContain('BDT 10,217');
-  expect(content).toContain('BDT 14,71,248');
+  expect(content).toContain('BDT 10,216');
+  expect(content).toContain('BDT 14,71,104');
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await page.getByRole('button', { name: '1. Personal', exact: true }).click();
   await expect(page.getByPlaceholder('Enter customer name')).toHaveValue('Mahadi Hasan');
@@ -341,7 +340,7 @@ test('production app exports Bengali customer details offline and reloads from t
   await page.goto('http://localhost:3001');
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
-  expect(await page.evaluate(() => caches.keys())).toContain('premium-pulse-offline-v3');
+  expect(await page.evaluate(() => caches.keys())).toContain('premium-pulse-offline-v4');
   await calculateEndowment(page, 'মাহাদী হাসান');
   await context.setOffline(true);
   const downloadPromise = page.waitForEvent('download');
@@ -349,7 +348,7 @@ test('production app exports Bengali customer details offline and reloads from t
   const download = await downloadPromise;
   const content = (await inspectPdf(new Uint8Array(await readFile((await download.path())!)))).join(' ');
   expect(content).toContain('Shanta Endowment Plan');
-  expect(content).toContain('BDT 10,217');
+  expect(content).toContain('BDT 10,216');
   await expect(page.getByRole('alert')).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole('button', { name: 'Start Valuation' })).toBeVisible();
