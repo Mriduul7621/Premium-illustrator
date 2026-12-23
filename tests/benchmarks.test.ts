@@ -62,16 +62,17 @@ test('ETI: surplus is surrender value minus rate only, no x remaining years (Mah
   const rows = proj('endowment', { age: 30, term: 15, sumAssured: 1000000 });
   assert.equal(rows[0].etiCoverage, 0); // needs premiums paid >= 2 years
   assert.equal(rows[1].etiCoverage, 1000000);
-  assert.equal(rows[1].etiSurplus, 66730); // 67,800 - 1.07 x 1,000 (no x13)
-  assert.equal(rows[4].etiSurplus, 199550); // 200,800 - 1.25 x 1,000 (no x10)
+  assert.equal(rows[1].etiSurplus, 66930); // 67,800 - 1.07 x 1,000 (no x13)
+  assert.equal(rows[4].etiSurplus, 199750); // 200,800 - 1.25 x 1,000 (no x10)
 });
 
 test('ETI: when the surrender value cannot fund full cover, cover reduces and no cash is returned', () => {
-  // Attained 52, rem 18, rate 12.16, surrender 45 < cost 5 x 12.16 = 60.80,
-  // so cover reduces to floor(45 / 12.16) x 1,000 = 3,000.
+  // Gross CSV (ETI no fee): 49 x 5 = 245 >= cost 60.80, full cover,
+  // cash 184. Surrender display stays net 45.
   const rows = proj('endowment', { age: 50, term: 20, sumAssured: 5000 });
-  assert.equal(rows[1].etiCoverage, 3000);
-  assert.equal(rows[1].etiSurplus, 0);
+  assert.equal(rows[1].surrenderValue, 45);
+  assert.equal(rows[1].etiCoverage, 5000);
+  assert.equal(rows[1].etiSurplus, 184);
 });
 
 test('ETI Mahadi example: SCEP SA 241,000 issue 43 term 10, ETI year 2 attained 45', () => {
@@ -80,7 +81,7 @@ test('ETI Mahadi example: SCEP SA 241,000 issue 43 term 10, ETI year 2 attained 
   const rows = proj('scep_3', { age: 43, term: 10, sumAssured: 241000, paymentMethod: 'Monthly' });
   assert.equal(rows[1].surrenderValue, 26551);
   assert.equal(rows[1].etiCoverage, 241000);
-  assert.equal(rows[1].etiSurplus, 25680);
+  assert.equal(rows[1].etiSurplus, 25880);
 });
 
 test('S3PP paid-up deducts the stage paid at the stage year itself', () => {
@@ -142,21 +143,24 @@ test('ETI all products: no-multiply attained-age system, none where no ETI (Maha
   const s3 = proj('s3pp', { age: 30, term: 15, sumAssured: 1000000 });
   assert.equal(s3[0].etiCoverage, 0);
   assert.equal(s3[1].etiCoverage, 1000000);
-  assert.equal(s3[1].etiSurplus, 66730);
-  assert.equal(s3[4].etiSurplus, 24550);
+  assert.equal(s3[1].etiSurplus, 66930);
+  assert.equal(s3[4].etiSurplus, 24750);
   // S4PP (own ETI table): age 30, term 16, SA 10,00,000. Year 2 attained
   // 32 x rem 14 rate 1.13 -> cash 63,800 - 1,130 = 62,670. Year 5
   // attained 35 x rem 11 rate 1.32 -> 82,800 - 1,320 = 81,480.
   const s4 = proj('s4pp', { age: 30, term: 16, sumAssured: 1000000 });
   assert.equal(s4[0].etiCoverage, 0);
   assert.equal(s4[1].etiCoverage, 1000000);
-  assert.equal(s4[1].etiSurplus, 62670);
-  assert.equal(s4[4].etiSurplus, 81480);
+  assert.equal(s4[1].etiSurplus, 62870);
+  assert.equal(s4[4].etiSurplus, 81680);
+  const s4b = proj('s4pp', { age: 30, term: 20, sumAssured: 1000000 });
+  assert.equal(s4b[1].surrenderValue, 48800); // gross 49,000 - 200 surrender fee
+  assert.equal(s4b[1].etiCoverage, 1000000);
   // SCEP 1%/2% variants share the SCEP ETI path (Mahadi example figures).
   for (const id of ['scep_1', 'scep_2']) {
     const rows = proj(id, { age: 43, term: 10, sumAssured: 241000, paymentMethod: 'Monthly' });
     assert.equal(rows[1].etiCoverage, 241000, id);
-    assert.equal(rows[1].etiSurplus, 25680, id);
+    assert.equal(rows[1].etiSurplus, 25880, id);
   }
   // Products without ETI stay none at every year: SSPE, SCEP Single, SDPP.
   for (const [id, input] of [

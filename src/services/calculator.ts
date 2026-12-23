@@ -157,7 +157,8 @@ export function calculateProjection(input: CalculationInput, selectedProductId: 
     // time x remaining-term column) is per BDT 1,000 for the FULL ETI
     // tenure - Mahadi final instruction 2026-12-23: do NOT multiply by
     // remaining years. Keeping the full cover to the original maturity
-    // date costs rate x SA/1,000, paid out of the net surrender value.
+    // date costs rate x SA/1,000, paid out of the GROSS CSV table value - the BDT 200 fee is a surrender
+    // processing fee only, ETI has no fee (Shaila Apu confirmed 2026-12-23).
     // Any balance is returned in cash; if the surrender value cannot fund
     // the full cover, the ETI cover reduces instead and there is no cash
     // back. ETI needs premiums paid >= 2 years.
@@ -166,16 +167,16 @@ export function calculateProjection(input: CalculationInput, selectedProductId: 
     let etiDurationStr = '—';
     let etiSurplus = 0;
 
-    if (nonForfeitureAvailable && t >= 2 && surrenderValue > 0 && remTerm > 0) {
+    if (nonForfeitureAvailable && t >= 2 && csvGross > 0 && remTerm > 0) {
       const activeEtiTable = selectedProductId === 's4pp' ? S4PP_ETI_RATES : (selectedProductId === 's3pp' ? S3PP_ETI_RATES : ETI_RATES);
       const rateFull = activeEtiTable[age + t]?.[remTerm];
       if (rateFull) {
         const costFull = (sumAssured / 1000) * rateFull;
-        if (surrenderValue >= costFull) {
+        if (csvGross >= costFull) {
           etiCoverage = sumAssured;
-          etiSurplus = Math.floor(surrenderValue - costFull);
+          etiSurplus = Math.floor(csvGross - costFull);
         } else {
-          etiCoverage = Math.floor(surrenderValue / rateFull) * 1000;
+          etiCoverage = Math.floor(csvGross / rateFull) * 1000;
           etiSurplus = 0;
         }
         etiDurationStr = "+" + etiSurplus.toLocaleString();

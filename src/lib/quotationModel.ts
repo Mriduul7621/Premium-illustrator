@@ -351,7 +351,7 @@ export function buildQuotationModel(options: QuotationOptions): QuotationModel {
     if (options.projectionData?.length) schedules.push({
       title: 'Policy value schedule', columns: ['Year', 'Base premium', 'Natural death', 'Surrender value', 'Paid-up value', 'ETI cash back'],
       rows: options.projectionData.map(row => [String(row.year), quoteMoney(row.premium), quoteMoney(row.deathBenefit), quoteMoney(row.surrenderValue), quoteMoney(row.paidUpValue), row.etiDurationStr || '-']),
-      note: 'Premium shown is cumulative base premium paid up to that year. Surrender values are net of the BDT 200 processing fee. ETI (Extended Term Insurance) cash back is what remains of the surrender value after buying the full cover to the original maturity date. Values are indicative and subject to official verification.',
+      note: 'Premium shown is cumulative base premium paid up to that year. Surrender values are net of the BDT 200 processing fee. ETI (Extended Term Insurance) has no processing fee - its cash back is what remains of the gross CSV table value after buying the full cover to the original maturity date. Values are indicative and subject to official verification.',
     });
     const summary: QuoteTable[] = [
       { title: 'Premium breakdown', columns: ['Component', `${mode} payment`], rows: premiumRows, note: 'Amounts are rounded to BDT; totals use unrounded values.' },
