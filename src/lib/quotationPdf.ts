@@ -2,6 +2,7 @@ import jsPDF from 'jspdf';
 import { autoTable, type UserOptions } from 'jspdf-autotable';
 import { formatDateDMY, formatDateObjDMY } from './dateFormat';
 import { buildQuotationModel, quoteMoney, type CiConditionEntry, type CiRiderSchedule, type QuotationOptions, type QuoteBenefitPart, type QuotePolicy, type QuoteTable } from './quotationModel';
+import type { ComboQuotation, ComboRow } from './comboQuotation';
 
 const INK = '#193b37';
 const MUTED = '#64736f';
@@ -24,7 +25,7 @@ const CI_ROW_PAD = 0.7;
 export async function createQuotationPdf(options: QuotationOptions, generatedAt = new Date()): Promise<jsPDF> {
   const model = buildQuotationModel(options);
   const pdf = new jsPDF({ unit: 'mm', format: 'a4', compress: true, putOnlyUsedFonts: true });
-  pdf.setProperties({ title: 'Personalized insurance quotation | PremiumPulse', subject: model.policies.map(policy => policy.title).join(' + '), author: 'PremiumPulse', creator: 'PremiumPulse quotation engine' });
+  pdf.setProperties({ title: 'Personalized insurance quotation | PremiumPulse', subject: model.combo ? model.combo.title : model.policies.map(policy => policy.title).join(' + '), author: 'PremiumPulse', creator: 'PremiumPulse quotation engine' });
   const issueDate = model.input.issueDate || model.input.purchaseDate || generatedAt.toISOString().slice(0, 10);
   const reference = `PP-${generatedAt.toISOString().replace(/[-:TZ.]/g, '').slice(0, 14)}`;
   const logoResponse = await fetch('/shanta-life-logo.png');
@@ -40,7 +41,7 @@ export async function createQuotationPdf(options: QuotationOptions, generatedAt 
     pdf.setTextColor(color);
     pdf.text(value, x, top);
   }
-  function header() {
+  let header = function header() {
     const pageNumber = pdf.getCurrentPageInfo().pageNumber;
     if (headedPages.has(pageNumber)) return;
     headedPages.add(pageNumber);
@@ -54,7 +55,7 @@ export async function createQuotationPdf(options: QuotationOptions, generatedAt 
     pdf.setDrawColor(LINE);
     pdf.line(LEFT, 35, 194, 35);
     if (activePolicy) text(activePolicy, LEFT, 41, 7.2, MUTED);
-  }
+  };
   function newPage() { pdf.addPage(); header(); y = 49; }
   function room(height: number) { if (y + height > BOTTOM) newPage(); }
   function paragraph(value: string, size = 8.5, color = MUTED, bold = false, width = WIDTH) {
@@ -88,7 +89,7 @@ export async function createQuotationPdf(options: QuotationOptions, generatedAt 
   // details and rider condition names - uses browser shaping with a bundled OFL
   // font (no remote font service required).
   const personalDetails = [model.input.name || 'Valued customer', model.input.phone, model.input.email].filter(Boolean) as string[];
-  const needsShapedText = personalDetails.some(value => /[^\x20-\x7e]/.test(value)) || Boolean(model.ciSchedule);
+  const needsShapedText = personalDetails.some(value => /[^\x20-\x7e]/.test(value)) || Boolean(model.ciSchedule) || Boolean(model.combo && /[^\x20-\x7e]/.test(model.combo.clientName));
   if (needsShapedText) {
     // Fetch bytes through the same-origin app cache. Font URL requests can carry
     // different Origin/Vary headers and miss a precached response when offline.
@@ -239,7 +240,213 @@ export async function createQuotationPdf(options: QuotationOptions, generatedAt 
     return { title: part.title, subtitle: part.subtitle, columns: ['Benefit', 'Amount'], rows: part.rows, note: part.note };
   }
 
-  model.policies.forEach((policy, index) => {
+  // ---- Combo document: renders the combo preview as-is (same content,
+  // order and layout structure), from the shared combo model. No
+  // year-by-year, separate-policy, breakdown, notes or appendix pages.
+  const DARK = '#0f172a';
+  const BRAND = '#978c21';
+  const SLATE = '#475569';
+  function wrapLines(value: string, width: number, size: number, bold = false): string[] {
+    pdf.setFont('helvetica', bold ? 'bold' : 'normal');
+    pdf.setFontSize(size);
+    return pdf.splitTextToSize(value, width) as string[];
+  }
+  function rightText(value: string, xRight: number, top: number, size = 9, color = INK, bold = false) {
+    pdf.setFont('helvetica', bold ? 'bold' : 'normal');
+    pdf.setFontSize(size);
+    pdf.setTextColor(color);
+    pdf.text(value, xRight, top, { align: 'right' });
+  }
+  function centerText(value: string, top: number, size = 9, color = INK, bold = false) {
+    pdf.setFont('helvetica', bold ? 'bold' : 'normal');
+    pdf.setFontSize(size);
+    pdf.setTextColor(color);
+    pdf.text(value, 105, top, { align: 'center' });
+  }
+  /** Label left (wrapped), value right; advances y. Value may be empty (note row). */
+  function comboRow(row: ComboRow, x = LEFT, width = WIDTH, size = 8.2, color = INK, boldValue = true) {
+    const valueWidth = row.value ? Math.min(62, Math.max(30, row.value.length * size * 0.21)) : 0;
+    const lines = wrapLines(row.label, width - valueWidth - 4, size);
+    const height = Math.max(lines.length * size * 0.43, size * 0.43) + 1.6;
+    room(height);
+    lines.forEach((line, i) => text(line, x, y + size * 0.36 + i * size * 0.43, size, color));
+    if (row.value) rightText(row.value, x + width, y + size * 0.36, size, INK, boldValue);
+    y += height;
+    pdf.setDrawColor(LINE);
+    pdf.line(x, y - 0.8, x + width, y - 0.8);
+  }
+  function comboHeader() {
+    const pageNumber = pdf.getCurrentPageInfo().pageNumber;
+    if (headedPages.has(pageNumber)) return;
+    headedPages.add(pageNumber);
+    pdf.setFillColor(ACCENT);
+    pdf.rect(0, 0, 210, 2, 'F');
+    const image = pdf.getImageProperties(logo);
+    pdf.addImage(logo, 'PNG', LEFT, 10, 36, 36 * image.height / image.width, 'shanta-logo');
+    rightText('UNOFFICIAL SAMPLE ILLUSTRATION', 194, 16, 7.4, BRAND, true);
+    rightText(`Date: ${formatDateDMY(issueDate)}`, 194, 22, 7.5, MUTED);
+    pdf.setDrawColor(LINE);
+    pdf.setLineWidth(0.5);
+    pdf.line(LEFT, 32, 194, 32);
+    pdf.setLineWidth(0.2);
+  }
+  function renderCombo(combo: ComboQuotation) {
+    header = comboHeader;
+    header();
+    y = 38;
+    // Title banner + policy term
+    const titleLines = wrapLines(combo.title.toUpperCase(), 128, 12.5, true);
+    const bannerHeight = Math.max(20, 12 + titleLines.length * 5.4);
+    room(bannerHeight + 4);
+    pdf.setFillColor(DARK);
+    pdf.roundedRect(LEFT, y, WIDTH, bannerHeight, 2, 2, 'F');
+    text('PROPOSAL QUOTATION STATEMENT', LEFT + 5, y + 6, 7, BRAND, true);
+    titleLines.forEach((line, i) => text(line, LEFT + 5, y + 12.5 + i * 5.4, 12.5, '#ffffff', true));
+    pdf.setDrawColor(BRAND);
+    pdf.roundedRect(152, y + 4, 38, bannerHeight - 8, 1.5, 1.5, 'D');
+    rightText('POLICY TERM', 186, y + 10, 6.5, '#cbd5e1', true);
+    rightText(`${combo.term} Years`, 186, y + 16.5, 11, BRAND, true);
+    y += bannerHeight + 5;
+
+    // Client profile + policy parameters grids, side by side
+    const colWidth = (WIDTH - 5) / 2;
+    const gridRows = Math.max(combo.clientRows.length, combo.parameterRows.length);
+    const gridHeight = 10 + gridRows * 9.5;
+    room(gridHeight + 4);
+    const gridTop = y;
+    const grid = (x: number, title: string, rows: ComboRow[]) => {
+      pdf.setFillColor(ZEBRA);
+      pdf.roundedRect(x, gridTop, colWidth, gridHeight, 2, 2, 'F');
+      pdf.setDrawColor(LINE);
+      pdf.roundedRect(x, gridTop, colWidth, gridHeight, 2, 2, 'D');
+      text(title, x + 4, gridTop + 6, 7.5, BRAND, true);
+      pdf.line(x + 4, gridTop + 8, x + colWidth - 4, gridTop + 8);
+      rows.forEach((row, i) => {
+        const top = gridTop + 13 + i * 9.5;
+        text(row.label.toUpperCase(), x + 4, top, 6.3, MUTED, true);
+        if (/[^\x20-\x7e]/.test(row.value)) {
+          shapedLines(row.value, colWidth - 8, 8.5, true).slice(0, 1)
+            .forEach(line => shapedLine(line, x + 4, colWidth - 8, 8.5, top + 0.8, true));
+        } else {
+          const lines = wrapLines(row.value, colWidth - 8, 8.5, true);
+          text(lines[0] ?? '', x + 4, top + 4.2, 8.5, INK, true);
+        }
+      });
+    };
+    grid(LEFT, 'CLIENT PROFILE DETAILS', combo.clientRows);
+    grid(LEFT + colWidth + 5, 'POLICY PARAMETERS', combo.parameterRows);
+    y = gridTop + gridHeight + 5;
+
+    for (const section of combo.sections) {
+      if (section.kind === 'banner') {
+        room(52);
+        const top = y;
+        pdf.setFillColor(DARK);
+        pdf.roundedRect(LEFT, top, WIDTH, 50, 2.5, 2.5, 'F');
+        text(section.badge, LEFT + 5, top + 7, 7.5, BRAND, true);
+        rightText(section.termLabel, 189, top + 7, 7.5, '#cbd5e1', true);
+        centerText(section.headlineLabel, top + 15, 8, '#cbd5e1', true);
+        centerText(section.headlineSubLabel, top + 20, 6.8, BRAND, true);
+        centerText(section.headlineValue, top + 29, 19, BRAND, true);
+        const cardWidth = (WIDTH - 13) / 2;
+        section.cards.forEach((card, i) => {
+          const x = LEFT + 5 + i * (cardWidth + 3);
+          pdf.setFillColor('#1e293b');
+          pdf.roundedRect(x, top + 34, cardWidth, 13, 1.5, 1.5, 'F');
+          wrapLines(card.title, cardWidth - 34, 7, true).slice(0, 2)
+            .forEach((line, j) => text(line, x + 3, top + 38.5 + j * 3.2, 7, '#e2e8f0', true));
+          wrapLines(card.subtitle, cardWidth - 34, 6.5).slice(0, 2)
+            .forEach((line, j) => text(line, x + 3, top + 43 + j * 3, 6.5, '#94a3b8'));
+          rightText(card.value, x + cardWidth - 3, top + 42, 10, '#ffffff', true);
+        });
+        y = top + 55;
+      } else if (section.kind === 'cards') {
+        room(14);
+        text(section.badge, LEFT, y + 4, 7, BRAND, true);
+        text(section.title, LEFT, y + 10, 11, INK, true);
+        rightText(section.termLabel, 194, y + 10, 7.5, MUTED, true);
+        y += 14;
+        const cardWidth = (WIDTH - 8) / 3;
+        const cardHeight = 34;
+        room(cardHeight + 4);
+        const top = y;
+        section.cards.forEach((card, i) => {
+          const x = LEFT + i * (cardWidth + 4);
+          pdf.setFillColor(card.dark ? DARK : '#ffffff');
+          pdf.roundedRect(x, top, cardWidth, cardHeight, 2, 2, 'F');
+          pdf.setDrawColor(LINE);
+          pdf.roundedRect(x, top, cardWidth, cardHeight, 2, 2, 'D');
+          text(card.kicker, x + 3.5, top + 5.5, 6.5, MUTED, true);
+          rightText(card.badge.toUpperCase(), x + cardWidth - 3.5, top + 5.5, 6.5, BRAND, true);
+          wrapLines(card.title, cardWidth - 7, 8, true).slice(0, 2)
+            .forEach((line, j) => text(line, x + 3.5, top + 10.5 + j * 3.6, 8, card.dark ? '#ffffff' : INK, true));
+          card.rows.forEach((row, j) => {
+            const rowTop = top + 20 + j * 7.5;
+            const labelLines = wrapLines(row.label, cardWidth - 7, 7);
+            labelLines.slice(0, 2).forEach((line, k) =>
+              text(line, x + 3.5, rowTop + k * 3, 7, card.dark ? '#cbd5e1' : MUTED, j === 1));
+            rightText(row.value, x + cardWidth - 3.5, rowTop + (labelLines.length > 1 ? 6.5 : 3.8),
+              j === 1 ? 9.5 : 8.5, card.dark && j === 1 ? BRAND : card.dark ? '#e2e8f0' : INK, true);
+          });
+        });
+        y = top + cardHeight + 5;
+      } else if (section.kind === 'benefits') {
+        room(16);
+        text(section.title, LEFT, y + 5, 11, INK, true);
+        text(section.subtitle, LEFT, y + 10.5, 8, MUTED);
+        y += 15;
+        for (const block of section.blocks) {
+          const titleLines = wrapLines(block.title, 118, 9, true);
+          const subLines = wrapLines(block.subtitle, 118, 7.8);
+          const headHeight = 6 + titleLines.length * 4 + subLines.length * 3.6;
+          room(headHeight + 2);
+          const top = y;
+          pdf.setFillColor(PAPER);
+          pdf.roundedRect(LEFT, top, WIDTH, headHeight, 2, 2, 'F');
+          pdf.setDrawColor(LINE);
+          pdf.roundedRect(LEFT, top, WIDTH, headHeight, 2, 2, 'D');
+          titleLines.forEach((line, i) => text(line, LEFT + 4, top + 6 + i * 4, 9, INK, true));
+          subLines.forEach((line, i) => text(line, LEFT + 4, top + 7 + titleLines.length * 4 + i * 3.6, 7.8, SLATE));
+          rightText(block.value, 190, top + headHeight / 2 + 2, 12, INK, true);
+          y = top + headHeight + 2;
+          for (const group of block.groups ?? []) {
+            room(9);
+            text(group.heading, LEFT + 4, y + 4, 7.5, INK, true);
+            if (group.badge) rightText(group.badge, 190, y + 4, 7, BRAND, true);
+            y += 7;
+            group.rows.forEach(row => comboRow(row, LEFT + 4, WIDTH - 8));
+            y += 2;
+          }
+          y += 3;
+        }
+      } else if (section.kind === 'notes') {
+        room(14);
+        text(section.title.toUpperCase(), LEFT, y + 5, 9, INK, true);
+        y += 9;
+        for (const bullet of section.bullets) {
+          const lines = wrapLines(bullet, WIDTH - 6, 8);
+          lines.forEach((line, i) => {
+            room(3.8);
+            text(i === 0 ? '•' : ' ', LEFT + 1, y + 3, 8, SLATE);
+            text(line, LEFT + 6, y + 3, 8, SLATE);
+            y += 3.8;
+          });
+          y += 1.2;
+        }
+        y += 4;
+      } else {
+        room(10);
+        pdf.setDrawColor(LINE);
+        pdf.line(LEFT, y + 2, 194, y + 2);
+        centerText(section.text, y + 7, 7.5, MUTED);
+        y += 10;
+      }
+    }
+  }
+
+  if (model.combo) {
+    renderCombo(model.combo);
+  } else model.policies.forEach((policy, index) => {
     activePolicy = model.policies.length > 1 ? `POLICY ${index + 1} OF ${model.policies.length}  /  SEPARATE POLICY OBLIGATION` : 'YOUR PERSONALIZED PLAN';
     if (index === 0) { header(); y = 48; } else newPage();
     paragraph(policy.title, 18, INK, true);
@@ -281,10 +488,12 @@ export async function createQuotationPdf(options: QuotationOptions, generatedAt 
   });
   // Important information & next steps gets its own page, whole — never split
   // half on the year-by-year page and half on the next.
-  if (model.policies.length > 1) activePolicy = '';
-  newPage();
-  heading('Important information & next steps');
-  model.notes.forEach((note, index) => paragraph(`${index + 1}. ${note}`, 8));
+  if (!model.combo) {
+    if (model.policies.length > 1) activePolicy = '';
+    newPage();
+    heading('Important information & next steps');
+    model.notes.forEach((note, index) => paragraph(`${index + 1}. ${note}`, 8));
+  }
   // The rider condition list is an appendix: its own page, at the very end, only when selected.
   if (model.ciSchedule) ciAppendixPage(model.ciSchedule);
   const pages = pdf.getNumberOfPages();

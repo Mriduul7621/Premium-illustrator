@@ -1,4 +1,7 @@
 import type { CalculationInput, CalculationResult, PlanFrequency, ProjectionRow, SDPPResult } from '../data/types';
+import { buildComboQuotation, comboMoney, type ComboQuotation } from './comboQuotation';
+
+export type { ComboQuotation } from './comboQuotation';
 import { SDPP_ILLUSTRATION_RATES } from '../services/sdpCalculator';
 import {
   CI_MAJOR_BENEFIT_SHARE_AFTER_MINOR, CI_MAJOR_BENEFIT_SHARE_WITHOUT_MINOR, CI_MINOR_BENEFIT_SHARE,
@@ -88,6 +91,9 @@ export interface CiRiderSchedule {
 export interface QuotationModel {
   input: CalculationInput;
   policies: QuotePolicy[];
+  /** Combo only: the preview-matching combo document (shared figures +
+   * section order). When present the PDF renders this, not policies. */
+  combo?: ComboQuotation;
   notes: string[];
   /** Present only when a Critical Illness rider is selected for the quoted policy. */
   ciSchedule?: CiRiderSchedule;
@@ -115,8 +121,7 @@ const TAX_REBATE_NOTE = 'As per Income Tax Act 2023 (Finance Act 2026). Actual r
 const HOSPITAL_LABEL = 'Lab test discount at partner hospitals & diagnostic centres';
 const HOSPITAL_VALUE = 'Up to 40% off';
 export function quoteMoney(value: number): string {
-  if (!Number.isFinite(value)) throw new Error('A quotation amount is invalid. Please recalculate the plan.');
-  return `BDT ${new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 }).format(value)}`;
+  return comboMoney(value);
 }
 const pairTable = (title: string, rows: string[][], note?: string): QuoteTable => ({ title, columns: ['Benefit / detail', 'Amount / terms'], rows, note });
 
@@ -366,23 +371,30 @@ export function buildQuotationModel(options: QuotationOptions): QuotationModel {
       : undefined;
     policies.push({ criticalIllness, title: product.productName, mode, premium: product.totalPremium[mode], totalPaid: product.totalPremium[mode] * count, coverage: naturalDeathAmount, isSDPP: false, benefits: benefitParts, summary, schedules });
   }
+  let combo: ComboQuotation | undefined;
   if (options.isComboEnabled && !isSDPP) {
     if (!options.sdppComboData) throw new Error('The combination calculation is missing. Please recalculate.');
     const mode = (options.comboSdppPaymentMethod || 'Monthly') as PlanFrequency;
     if (!['Monthly', 'Quarterly', 'Half-yearly', 'Yearly'].includes(mode)) throw new Error('Invalid combination payment mode.');
-    // Use the already-calculated combination result, including rider costs and rider expiry.
-    policies.push(sdppPolicy({ ...input, customInterestRate: options.comboSdppCustomRate }, options.sdppComboData, options.comboSdppPlan || 'Elite', mode));
+    if (options.sdppComboData.errors.length) throw new Error(options.sdppComboData.errors.join('. '));
+    // Combo PDF matches the combo preview as-is: one accumulated document
+    // from the shared combo lib, not two separate policy reports.
+    combo = buildComboQuotation({
+      input, selectedProduct: product, sdppComboData: options.sdppComboData,
+      comboSdppPlan: options.comboSdppPlan, comboSdppPaymentMethod: options.comboSdppPaymentMethod,
+      comboSdppDeposit: options.comboSdppDeposit,
+    });
   }
-  const model: QuotationModel = { input, policies, notes: [
+  const model: QuotationModel = { input, policies, combo, notes: [
     'Unofficial sample illustration - not a contract, policy document or offer of insurance. Prepared by PremiumPulse for explanation and discussion only.',
     'Premiums and benefits are indicative calculations. Final premiums, eligibility, coverage, exclusions, waiting periods and rider expiry are determined by Shanta Life underwriting and the issued policy. Verify all figures with the insurer before purchase.',
     'Investment-based projections are non-guaranteed. Actual credited rates, charges and proceeds may differ. Early surrender or stopping premiums may reduce benefits and return less than premiums paid.',
     'Any tax rebate depends on income, qualifying investment limits and applicable Bangladesh / NBR rules. No tax saving is guaranteed by this quotation.',
-    ...(policies.length > 1 ? ['This illustration contains two separate policies. Payment modes and rider durations may differ. The amounts shown for each policy are separate obligations; benefits are subject to each policy independently.'] : []),
+    ...(combo ? ['This illustration contains two separate policies. Payment modes and rider durations may differ. The amounts shown for each policy are separate obligations; benefits are subject to each policy independently.'] : []),
     'Next step: review the benefits and exclusions with an authorized adviser and request an official insurer quotation before making a decision.',
   ] };
   // The appendix lists only the rider the customer actually selected, on its own final page.
-  const ciRider: CiRiderType | undefined = !isSDPP && (input.hasCIClassic || input.hasCIStandard)
+  const ciRider: CiRiderType | undefined = !combo && !isSDPP && (input.hasCIClassic || input.hasCIStandard)
     ? (input.hasCIClassic ? 'classic' : 'standard') : undefined;
   if (ciRider) {
     model.ciSchedule = ciRiderSchedule(input, ciRider);

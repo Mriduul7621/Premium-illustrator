@@ -59,12 +59,14 @@ test('SDPP plans keep their own built-in CI cover and never gain the rider appen
   assert.equal(schedule, undefined);
 });
 
-test('combination quotations still append the primary rider disease list once', () => {
+test('combination quotations match the preview: no CI appendix page', () => {
   const options = comboFixture();
   const model = buildQuotationModel({ ...options, input: { ...options.input, hasCIStandard: true } });
-  assert.equal(model.policies.length, 2);
-  assert.equal(model.ciSchedule!.rider, 'standard');
-  assert.match(model.notes.join(' '), /Critical Illness Standard rider are listed in the appendix/);
+  assert.ok(model.combo, 'combo document is built');
+  assert.equal(model.ciSchedule, undefined, 'preview has no appendix, so the PDF has none');
+  assert.doesNotMatch(model.notes.join(' '), /appendix/);
+  // The rider still counts in the combined CI coverage figure.
+  assert.ok(model.combo!.figures.primaryCi > 0);
 });
 
 test('appendix note keeps the disclaimer that these are not policy definitions', () => {

@@ -22,7 +22,7 @@ async function inspectPdf(bytes: Uint8Array) {
       expect(item.transform[5], item.str).toBeLessThan(810);
     }
     expect(pages.at(-1)).toContain(`${number} / ${document.numPages}`);
-    expect(pages.at(-1)!.match(/PERSONALIZED ILLUSTRATION/g)).toHaveLength(1);
+    expect(pages.at(-1)!.match(/PERSONALIZED ILLUSTRATION|UNOFFICIAL SAMPLE ILLUSTRATION/g)).toHaveLength(1);
     expect(pages.at(-1)).toContain('Not a contract');
   }
   await document.destroy();
@@ -161,22 +161,55 @@ test('below the rider minimum sum assured the appendix explains that no cover ap
   expect(appendix).toContain('Benign Brain Tumour');
 });
 
-test('combination quotation: both policies keep their pages and the appendix appears once, last', async ({ page }) => {
+test('combination quotation: PDF matches the combo preview, no appendix or extra pages', async ({ page }) => {
   await page.goto('/');
   const pdf = new Uint8Array(await quotationBytes(page, 'combo-classic'));
   const pages = await inspectPdf(pdf);
-  // Policy 1 (info + year-by-year + breakdown) + policy 2 (info +
-  // year-by-year + breakdown) + Important information on its own page +
-  // appendix. One breakdown page per policy, each after its own
-  // year-by-year section.
-  expect(pages).toHaveLength(8);
-  const appendix = pages.at(-1)!;
-  expect(appendix).toContain('Critical Illness Classic');
-  expect(appendix).not.toContain('POLICY');
-  expect(pages.slice(0, -1).join(' ')).toContain('POLICY 2 OF 2');
-  expect(pages.filter(text => text.includes('Premium breakdown'))).toHaveLength(2);
-  expect(pages[6]).toContain('Important information & next steps');
-  expect(pages.filter(text => text.includes('Covered diseases (19)'))).toHaveLength(1);
+  const content = pages.join(' ');
+  // Preview structure only: no separate policy pages, year-by-year,
+  // premium-breakdown, notes or CI appendix pages.
+  expect(content).not.toContain('POLICY 1 OF 2');
+  expect(content).not.toContain('Your policy, year by year');
+  expect(content).not.toContain('Premium breakdown');
+  expect(content).not.toContain('Important information & next steps');
+  expect(content).not.toContain('Covered diseases');
+  const order = [
+    'UNOFFICIAL SAMPLE ILLUSTRATION', 'PROPOSAL QUOTATION STATEMENT',
+    'CLIENT PROFILE DETAILS', 'POLICY PARAMETERS', 'COMBINED PREMIUM / DEPOSIT',
+    'ACCUMULATED COMBO VALUATION', 'ACCUMULATED COMBO BENEFITS',
+    'ACCUMULATED MATURITY BENEFIT (AT 7% SDPP SCENARIO)',
+    'TOTAL COMBINED LIFE COVERAGE (DEATH BENEFIT)',
+    'COMBINED ACCIDENTAL COVERAGE (POLICY 1 & POLICY 2)',
+    'TOTAL COMBINED CRITICAL ILLNESS COVERAGE',
+    'ESTIMATED TOTAL TAX REBATE (10%)', 'PARTNER HOSPITAL LAB TEST DISCOUNT',
+    'GOOD TO KNOW BEFORE YOU DECIDE', 'IMPORTANT DISCLAIMER & NOTES',
+    'Generated via T&D Team PremiumPulse Engine',
+  ];
+  let at = -1;
+  for (const heading of order) {
+    const next = content.indexOf(heading, at + 1);
+    expect(next, heading).toBeGreaterThan(at);
+    at = next;
+  }
+});
+
+test('combo quotation: Bengali client name shapes while report text stays searchable', async ({ page }, testInfo) => {
+  await page.goto('/');
+  await page.route('https://**/*', route => route.abort());
+  const bytes = await page.evaluate(async () => {
+    const renderer = '/src/lib/quotationPdf.ts', fixtures = '/tests/fixtures.ts';
+    const { createQuotationPdf } = await import(renderer);
+    const { comboFixture } = await import(fixtures);
+    const options = comboFixture();
+    options.input.name = 'মাহাদী হাসান';
+    const pdf = await createQuotationPdf(options, new Date('2026-10-15T16:00:00Z'));
+    return Array.from(new Uint8Array(pdf.output('arraybuffer')));
+  });
+  const pdf = new Uint8Array(bytes);
+  await writeFile(testInfo.outputPath('combo-bengali.pdf'), pdf);
+  const pages = await inspectPdf(pdf);
+  expect(pages.join(' ')).toContain('COMBINED PREMIUM / DEPOSIT');
+  expect(pages.join(' ')).toContain('ACCUMULATED COMBO BENEFITS');
 });
 
 for (const scenario of ['elite', 'prime', 'signature', 'long', 'combo', 'single', 'child', 'staged']) {
@@ -200,7 +233,7 @@ for (const scenario of ['elite', 'prime', 'signature', 'long', 'combo', 'single'
     const pages = await inspectPdf(pdf);
     const content = pages.join(' ');
     expect(content).toContain('Mahadi Hasan');
-    expect(content).toContain('Important information & next steps');
+    if (scenario !== 'combo') expect(content).toContain('Important information & next steps');
     if (['elite', 'prime', 'signature'].includes(scenario)) {
       expect(pages).toHaveLength(4);
       expect(pages[0]).toContain('Tax rebate (10% of yearly deposit)');
@@ -216,10 +249,11 @@ for (const scenario of ['elite', 'prime', 'signature', 'long', 'combo', 'single'
       expect(content).toContain('7% assumed rate');
     }
     if (scenario === 'combo') {
-      // Two policies (info + year-by-year + breakdown each) + Important information.
-      expect(pages).toHaveLength(7);
-      expect(pages.filter(text => text.includes('Premium breakdown'))).toHaveLength(2);
-      expect(pages[6]).toContain('Important information & next steps');
+      // Preview-matching combo document only.
+      expect(pages).toHaveLength(3);
+      expect(content).not.toContain('Premium breakdown');
+      expect(content).toContain('COMBINED PREMIUM / DEPOSIT');
+      expect(content).toContain('ACCUMULATED COMBO BENEFITS');
     }
     if (scenario === 'long') {
       // 25-row year-by-year table spans two pages + breakdown + notes.
@@ -236,10 +270,10 @@ for (const scenario of ['elite', 'prime', 'signature', 'long', 'combo', 'single'
       expect(content).toContain('BDT 21,69,896');
     }
     if (scenario === 'combo') {
-      expect(content).toContain('POLICY 1 OF 2');
-      expect(content).toContain('POLICY 2 OF 2');
-      expect(content).toContain('10% custom rate');
-      expect(content).toContain('Current account value or Paid Basic premium');
+      expect(content).toContain('COMBO PACKAGE');
+      expect(content).not.toContain('10% custom rate');
+      expect(content).toContain('BDT 40,216'); // combined: 10,216 monthly + 30,000 quarterly deposit
+      expect(content).toContain('BDT 34,51,069'); // accumulated maturity at 7% SDPP scenario
     }
   });
 }

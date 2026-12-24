@@ -31,14 +31,15 @@ test('25-year term counts rider payments only through the applicable rider term'
   assert.match(policy.summary[0].note!, /15 years/);
 });
 
-test('combination preserves separate payment modes and Prime formula, without inventing a numeric guarantee', () => {
+test('combination matches the combo preview structure, without inventing a numeric guarantee', () => {
   const options = comboFixture();
   const model = buildQuotationModel(options);
-  assert.equal(model.policies.length, 2);
-  assert.equal(model.policies[0].mode, 'Monthly');
-  assert.equal(model.policies[1].mode, 'Quarterly');
-  assert.equal(model.policies[1].totalPaid, options.sdppComboData!.totalPremiumPaid);
-  assert.match(JSON.stringify(model.policies[1]), /At 10% custom rate/);
+  assert.ok(model.combo, 'combo document is built instead of two policy reports');
+  assert.equal(model.combo!.figures.primaryMode, 'Monthly');
+  assert.equal(model.combo!.figures.sdppMode, 'Quarterly');
+  assert.equal(model.combo!.figures.sdppTotalPaid, options.sdppComboData!.totalPremiumPaid);
+  assert.equal(model.combo!.figures.sdppDeathBenefit, 0, 'Prime has no guaranteed numeric death benefit');
+  assert.doesNotMatch(JSON.stringify(model.combo), /custom rate|Your policy, year by year|Premium breakdown/);
   assert.match(model.notes.join(' '), /two separate policies/);
 });
 
@@ -192,6 +193,10 @@ test('benefits: SDPP Prime coverage falls back to the deposit-derived cover', ()
 
 test('benefits: combo shows a real rebate on each policy', () => {
   const model = buildQuotationModel(comboFixture());
-  assert.deepEqual(model.policies[0].benefits.survival.rows[1], ['Tax rebate (10% of yearly premium)', `Up to ${quoteMoney(11569)} / year`]);
-  assert.deepEqual(model.policies[1].benefits.survival.rows[3], ['Tax rebate (10% of yearly deposit)', `Up to ${quoteMoney(12000)} / year`]);
+  assert.equal(model.combo!.figures.primaryTaxRebate, 11569);
+  assert.equal(model.combo!.figures.sdppTaxRebate, 12000);
+  assert.equal(model.combo!.figures.totalTaxRebate, 23569);
+  const rebate = model.combo!.sections.find(section => section.kind === 'benefits')!
+    .blocks.find(block => block.id === 'tax-rebate')!;
+  assert.equal(rebate.value, `Up to ${quoteMoney(23569)}`);
 });

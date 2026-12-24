@@ -6,7 +6,7 @@ import {
   AlertCircle, ChevronRight, Award, Check, Building2, Scale
 } from 'lucide-react';
 import { cn, formatCurrency } from '../lib/utils';
-import { comboExtraPremium, comboPayablePerPayment } from '../lib/comboPremium';
+import { computeComboFigures } from '../lib/comboQuotation';
 import { CalculationInput, CalculationResult, SDPPResult, ProjectionRow } from '../data/types';
 import { createQuotationPdf, quotationFilename } from '../lib/quotationPdf';
 import ShareIllustrationSheet from './ShareIllustrationSheet';
@@ -161,56 +161,29 @@ export default function PlanQuotationModal({
   const ciAnnual = (sdppData?.ciMonthlyPremium || 0) * 12;
   const ciTotalTerm = ciAnnual * input.term;
 
-  // Combo calculations
-  const comboMultiplier = comboSdppPaymentMethod === 'Yearly' ? 1 : comboSdppPaymentMethod === 'Half-yearly' ? 2 : comboSdppPaymentMethod === 'Quarterly' ? 4 : 12;
-  const comboSdppTotalPaid = (comboSdppDeposit || 0) * comboMultiplier * input.term;
-  const combinedTotalPaid = primaryPaid + comboSdppTotalPaid;
-
-  const sdppComboMaturity = sdppComboData ? Math.round(sdppComboData.maturity7) : 0; // Lower (7%) scenario - scenarios are never averaged into a single figure.
-  const sdppDeathBenefitVal = typeof sdppComboData?.deathBenefit === 'number' 
-    ? sdppComboData.deathBenefit 
-    : (parseFloat(String(sdppComboData?.deathBenefit || 0)) || 0);
-
-  // Policy 1 Life Coverage & Accidental Rider
-  const policy1LifeCover = input.sumAssured;
-  const policy1AccidentalCover = input.hasAccidentalProtection ? input.sumAssured * 2 : input.sumAssured;
-  
-  // Policy 2 SDPP Life Coverage & Accidental Benefit
-  const isPrimeCombo = (comboSdppPlan || '').toLowerCase().includes('prime');
-  const comboSdppSa = (comboSdppDeposit || 0) * comboMultiplier * input.term;
-  const sdppSaVal = typeof sdppComboData?.sumAssured === 'number' && sdppComboData.sumAssured > 0 
-    ? sdppComboData.sumAssured 
-    : comboSdppSa;
-
-  const sdppAccidentalDeathCoverVal = isPrimeCombo 
-    ? (2 * sdppSaVal + comboSdppTotalPaid) 
-    : (3 * sdppSaVal);
-
+  // Combo figures come from the shared combo quotation lib — the same
+  // figures and section order the downloaded PDF renders, so preview and
+  // PDF can never diverge. See src/lib/comboQuotation.ts for the rules.
+  const comboFigures = computeComboFigures({
+    input, selectedProduct, sdppComboData, comboSdppPlan, comboSdppPaymentMethod, comboSdppDeposit,
+  });
+  const comboSdppTotalPaid = comboFigures.sdppTotalPaid;
+  const combinedTotalPaid = comboFigures.combinedTotalPaid;
+  const sdppComboMaturity = comboFigures.sdppMaturity7;
+  const sdppDeathBenefitVal = comboFigures.sdppDeathBenefit;
+  const policy1AccidentalCover = comboFigures.policy1AccidentalCover;
+  const isPrimeCombo = comboFigures.isPrime;
   const sdppAccidentalDeathCoverDisplay = isPrimeCombo
-    ? `${formatCurrency(2 * sdppSaVal)} + Paid Premium or Account Value`
-    : formatCurrency(3 * sdppSaVal);
-
-  const sdppAptdCoverVal = 2 * sdppSaVal;
-
-  const policy2LifeCover = sdppDeathBenefitVal;
-  const policy2AccidentalCover = sdppAccidentalDeathCoverVal;
-
-  // Total Combined Life & Accidental Coverage
-  const totalCombinedLifeCoverage = policy1LifeCover + policy2LifeCover;
-  const totalCombinedAccidentalRider = policy1AccidentalCover + policy2AccidentalCover;
-
-  // Cumulative Accidental Death Coverage = policy 1 coverage + SDPP accidental death coverage
-  const totalCumulativeAccidentalDeathBenefit = policy1AccidentalCover + sdppAccidentalDeathCoverVal;
-
-  // Primary Plan Critical Illness
-  const hasPrimaryCI = Boolean(input.hasCIClassic || input.hasCIStandard || (input.ciCoverage && input.ciCoverage > 0));
-  const primaryCiVal = hasPrimaryCI ? (input.ciCoverage || Math.min(input.sumAssured * 0.5, 1500000)) : 0;
-
-  // SDPP Critical Illness Rule:
-  // "SDPP elite e in build critical illness coverage sum assured er 50%, tobe signature and prime er kono critical illness coverage nai."
-  const isComboSdppElite = (comboSdppPlan || '').toLowerCase().includes('elite');
-  const sdppCiVal = isComboSdppElite ? (sdppComboData?.ciCoverage || Math.round(sdppSaVal * 0.5)) : 0;
-  const totalCombinedCI = primaryCiVal + sdppCiVal;
+    ? `${formatCurrency(comboFigures.sdppAccidentalBenefit)} + Paid Premium or Account Value`
+    : formatCurrency(comboFigures.sdppAccidentalDeathCover);
+  const sdppAptdCoverVal = comboFigures.sdppAptdCover;
+  const totalCombinedLifeCoverage = comboFigures.totalCombinedLifeCoverage;
+  const totalCumulativeAccidentalDeathBenefit = comboFigures.totalCombinedAccidentalCover;
+  const hasPrimaryCI = comboFigures.hasPrimaryCI;
+  const primaryCiVal = comboFigures.primaryCi;
+  const isComboSdppElite = comboFigures.isElite;
+  const sdppCiVal = comboFigures.sdppCi;
+  const totalCombinedCI = comboFigures.totalCombinedCI;
 
   // Tax rebate — Income Tax Act 2023 s.78, as amended by the Finance Act 2026
   // (in force from 1 July 2026): 10% of eligible investment, capped at
@@ -229,9 +202,7 @@ export default function PlanQuotationModal({
     ? basicDepositAnnual
     : Math.min(yearlyPremiumForRebate, input.sumAssured * 0.10);
   const primaryTaxRebate = Math.min(Math.round(eligiblePremiumForRebate * 0.10), 750000);
-  const sdppTaxRebate = isComboEnabled
-    ? Math.min(Math.round((comboSdppDeposit || 0) * comboMultiplier * 0.10), 750000)
-    : 0;
+  const sdppTaxRebate = isComboEnabled ? comboFigures.sdppTaxRebate : 0;
   const totalTaxRebate = Math.min(primaryTaxRebate + sdppTaxRebate, 750000);
 
   // Partner hospital / diagnostic centre list, shown with the lab-test
@@ -426,7 +397,7 @@ export default function PlanQuotationModal({
                       COMBINED TOTAL ({input.paymentMethod.toUpperCase()})
                     </div>
                     <div className="text-3xl sm:text-4xl font-black font-mono tracking-tight text-brand-primary drop-shadow-sm">
-                      {formatCurrency((selectedProduct?.totalPremium?.[input.paymentMethod] || 0) + comboPayablePerPayment(sdppComboData, comboSdppDeposit || 0))}
+                      {formatCurrency(comboFigures.combinedPerPayment)}
                     </div>
                   </div>
 
@@ -448,10 +419,10 @@ export default function PlanQuotationModal({
                         <div className="font-bold text-slate-300 uppercase text-[10px] tracking-wide">
                           POLICY 2: SHANTA SDPP - {comboSdppPlan.toUpperCase()}
                         </div>
-                        <div className="text-[10px] text-slate-400 font-medium">{comboSdppPaymentMethod} Deposit{comboExtraPremium(sdppComboData) > 0 ? ` ${formatCurrency(comboSdppDeposit || 0)} + Extra premium ${formatCurrency(comboExtraPremium(sdppComboData))}` : ''}</div>
+                        <div className="text-[10px] text-slate-400 font-medium">{comboSdppPaymentMethod} Deposit{comboFigures.sdppExtraPerPayment > 0 ? ` ${formatCurrency(comboSdppDeposit || 0)} + Extra premium ${formatCurrency(comboFigures.sdppExtraPerPayment)}` : ''}</div>
                       </div>
                       <div className="font-mono font-black text-sm text-white">
-                        {formatCurrency(comboPayablePerPayment(sdppComboData, comboSdppDeposit || 0))}
+                        {formatCurrency(comboFigures.sdppPayablePerPayment)}
                       </div>
                     </div>
                   </div>
@@ -506,7 +477,7 @@ export default function PlanQuotationModal({
                       </div>
                       <div className="border-t border-slate-100 pt-2 space-y-2 text-xs">
                         <div className="space-y-0.5">
-                          <div className="text-[10px] text-slate-500 font-medium">Total Deposit Paid:</div>
+                          <div className="text-[10px] text-slate-500 font-medium">{comboFigures.sdppTotalPaidLabel}</div>
                           <div className="font-mono font-bold text-slate-900 text-right">{formatCurrency(comboSdppTotalPaid)}</div>
                         </div>
                         <div className="space-y-0.5">
@@ -559,7 +530,7 @@ export default function PlanQuotationModal({
                     {/* 1. Accumulated Maturity Benefit */}
                     <div className="bg-slate-50/80 border border-slate-200 rounded-xl p-3.5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
                       <div>
-                        <div className="text-xs font-black uppercase text-slate-900">ACCUMULATED MATURITY BENEFIT (8% AVG)</div>
+                        <div className="text-xs font-black uppercase text-slate-900">{comboFigures.maturityBenefitTitle}</div>
                         <div className="text-[11px] text-slate-500 font-medium">
                           Policy 1 ({formatCurrency(primaryMaturity)}) + SDPP ({formatCurrency(sdppComboMaturity)})
                         </div>
@@ -594,7 +565,7 @@ export default function PlanQuotationModal({
                         {isChildPlan && (
                           <div className="flex justify-between items-center text-slate-700">
                             <span>Policy 1 (Monthly Education Stipend):</span>
-                            <span className="font-mono font-bold text-slate-900">{formatCurrency(input.sumAssured * 0.02)} / Month</span>
+                            <span className="font-mono font-bold text-slate-900">{formatCurrency(comboFigures.childStipendMonthly)} / Month</span>
                           </div>
                         )}
                         <div className="flex justify-between items-center text-slate-700">
@@ -640,20 +611,20 @@ export default function PlanQuotationModal({
                           {input.hasAccidentalProtection ? (
                             <div className="space-y-1 text-[11px] text-slate-700">
                               <div className="flex justify-between">
-                                <span>Accidental Death Benefit (2x SA):</span>
-                                <span className="font-mono font-bold text-slate-900">{formatCurrency(input.sumAssured * 2)}</span>
+                                <span>{comboFigures.accidentalDeathLabel}</span>
+                                <span className="font-mono font-bold text-slate-900">{formatCurrency(comboFigures.policy1AccidentalCover)}</span>
                               </div>
                               <div className="flex justify-between">
-                                <span>Permanent Total Disability (PTD - 100% SA):</span>
-                                <span className="font-mono font-bold text-slate-900">{formatCurrency(input.sumAssured)}</span>
+                                <span>Permanent Total Disability (PTD - {comboFigures.disabilityLabel.slice(1, -1)}):</span>
+                                <span className="font-mono font-bold text-slate-900">{formatCurrency(comboFigures.policy1DisabilityEach)}</span>
                               </div>
                               <div className="flex justify-between">
-                                <span>Accidental Permanent Partial Disability (PPD - 100% SA):</span>
-                                <span className="font-mono font-bold text-slate-900">{formatCurrency(input.sumAssured)}</span>
+                                <span>Accidental Permanent Partial Disability (PPD - {comboFigures.disabilityLabel.slice(1, -1)}):</span>
+                                <span className="font-mono font-bold text-slate-900">{formatCurrency(comboFigures.policy1DisabilityEach)}</span>
                               </div>
                               <div className="flex justify-between">
-                                <span>Accidental Medical Reimbursement (AMR - 15% SA):</span>
-                                <span className="font-mono font-bold text-slate-900">{formatCurrency(input.sumAssured * 0.15)}</span>
+                                <span>{comboFigures.medicalLabel}</span>
+                                <span className="font-mono font-bold text-slate-900">{formatCurrency(comboFigures.policy1MedicalReimbursement)}</span>
                               </div>
                             </div>
                           ) : (
@@ -682,7 +653,7 @@ export default function PlanQuotationModal({
                               </span>
                             </div>
                             <div className="text-[9px] text-slate-500 text-right">
-                              {isPrimeCombo ? '2x SDPP SA + Paid Premium or Account Value' : '3x SDPP Sum Assured'}
+                              {comboFigures.sdppAccidentalDeathNote}
                             </div>
                             <div className="flex justify-between items-center pt-1.5 border-t border-slate-100">
                               <span>SDPP Permanent Total Disability (APTD):</span>
@@ -691,7 +662,7 @@ export default function PlanQuotationModal({
                               </span>
                             </div>
                             <div className="text-[9px] text-slate-500 text-right">
-                              2x SDPP Sum Assured (200% SA)
+                              {comboFigures.sdppAptdNote}
                             </div>
                           </div>
                         </div>
@@ -1115,7 +1086,7 @@ export default function PlanQuotationModal({
                                   <span className="font-mono text-slate-600">{issueYear + Math.round(input.term / 4)}</span>
                                 </div>
                                 <div className="text-sm font-black font-mono text-slate-900 pt-0.5">
-                                  {formatCurrency(input.sumAssured * 0.15)}
+                                  {formatCurrency(comboFigures.policy1MedicalReimbursement)}
                                 </div>
                               </div>
 
@@ -1125,7 +1096,7 @@ export default function PlanQuotationModal({
                                   <span className="font-mono text-slate-600">{issueYear + Math.round((input.term * 2) / 4)}</span>
                                 </div>
                                 <div className="text-sm font-black font-mono text-slate-900 pt-0.5">
-                                  {formatCurrency(input.sumAssured * 0.15)}
+                                  {formatCurrency(comboFigures.policy1MedicalReimbursement)}
                                 </div>
                               </div>
 
@@ -1135,7 +1106,7 @@ export default function PlanQuotationModal({
                                   <span className="font-mono text-slate-600">{issueYear + Math.round((input.term * 3) / 4)}</span>
                                 </div>
                                 <div className="text-sm font-black font-mono text-slate-900 pt-0.5">
-                                  {formatCurrency(input.sumAssured * 0.15)}
+                                  {formatCurrency(comboFigures.policy1MedicalReimbursement)}
                                 </div>
                               </div>
 
@@ -1207,7 +1178,7 @@ export default function PlanQuotationModal({
                                 <div className="border-b border-emerald-200/50 pb-1.5 space-y-0.5">
                                   <div className="text-[11px] font-semibold text-emerald-900">Accidental Medical Reimbursement (AMR)</div>
                                   <div className="text-right text-sm font-black font-mono text-emerald-700">
-                                    Up to {formatCurrency(input.sumAssured * 0.15)} <span className="text-[10px] font-bold text-emerald-800">(15%)</span>
+                                    Up to {formatCurrency(comboFigures.policy1MedicalReimbursement)} <span className="text-[10px] font-bold text-emerald-800">(15%)</span>
                                   </div>
                                 </div>
                                 <div className="border-b border-emerald-200/50 pb-1.5 space-y-0.5">
@@ -1306,7 +1277,7 @@ export default function PlanQuotationModal({
                                 <div className="space-y-0.5">
                                   <div className="text-[11px] font-semibold text-emerald-900">Accidental Death Benefit (200%)</div>
                                   <div className="text-right text-sm font-black font-mono text-emerald-700">
-                                    {formatCurrency(input.sumAssured * 2)}
+                                    {formatCurrency(comboFigures.policy1AccidentalCover)}
                                   </div>
                                 </div>
                               </div>
