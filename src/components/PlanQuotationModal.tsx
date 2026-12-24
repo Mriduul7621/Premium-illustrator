@@ -170,6 +170,7 @@ export default function PlanQuotationModal({
   const comboSdppTotalPaid = comboFigures.sdppTotalPaid;
   const combinedTotalPaid = comboFigures.combinedTotalPaid;
   const sdppComboMaturity = comboFigures.sdppMaturity7;
+  const sdppComboMaturity9 = comboFigures.sdppMaturity9;
   const sdppDeathBenefitVal = comboFigures.sdppDeathBenefit;
   const policy1AccidentalCover = comboFigures.policy1AccidentalCover;
   const isPrimeCombo = comboFigures.isPrime;
@@ -481,9 +482,9 @@ export default function PlanQuotationModal({
                           <div className="font-mono font-bold text-[#193b37] text-right">{formatCurrency(comboSdppTotalPaid)}</div>
                         </div>
                         <div className="space-y-0.5">
-                          <div className="text-[10px] text-[#64736f] font-medium">Maturity (at 7% scenario):</div>
+                          <div className="text-[10px] text-[#64736f] font-medium">Maturity (7% - 9% scenario):</div>
                           <div className="font-mono font-bold text-[#193b37] text-right">
-                            {formatCurrency(sdppComboMaturity)}
+                            {formatCurrency(sdppComboMaturity)} - {formatCurrency(sdppComboMaturity9)}
                           </div>
                         </div>
                       </div>
@@ -504,9 +505,9 @@ export default function PlanQuotationModal({
                           <div className="font-mono font-bold text-[#e6efe4] text-right">{formatCurrency(combinedTotalPaid)}</div>
                         </div>
                         <div className="space-y-0.5 pt-1 border-t border-[#24504a]">
-                          <div className="text-[10px] font-black uppercase text-brand-primary">ACCUMULATED MATURITY:</div>
+                          <div className="text-[10px] font-black uppercase text-brand-primary">ACCUMULATED MATURITY (7% - 9%):</div>
                           <div className="font-mono font-black text-[#F37021] text-right text-base">
-                            {formatCurrency(primaryMaturity + sdppComboMaturity)}
+                            {formatCurrency(primaryMaturity + sdppComboMaturity)} - {formatCurrency(primaryMaturity + sdppComboMaturity9)}
                           </div>
                         </div>
                       </div>
@@ -532,11 +533,11 @@ export default function PlanQuotationModal({
                       <div>
                         <div className="text-xs font-black uppercase text-[#193b37]">{comboFigures.maturityBenefitTitle}</div>
                         <div className="text-[11px] text-[#64736f] font-medium">
-                          Policy 1 ({formatCurrency(primaryMaturity)}) + SDPP ({formatCurrency(sdppComboMaturity)})
+                          At 7%: Policy 1 ({formatCurrency(primaryMaturity)}) + SDPP ({formatCurrency(sdppComboMaturity)}) = {formatCurrency(primaryMaturity + sdppComboMaturity)} · At 9%: Policy 1 ({formatCurrency(primaryMaturity)}) + SDPP ({formatCurrency(sdppComboMaturity9)}) = {formatCurrency(primaryMaturity + sdppComboMaturity9)}
                         </div>
                       </div>
                       <div className="font-mono font-black text-lg text-brand-primary text-right">
-                        {formatCurrency(primaryMaturity + sdppComboMaturity)}
+                        {formatCurrency(primaryMaturity + sdppComboMaturity)} - {formatCurrency(primaryMaturity + sdppComboMaturity9)}
                       </div>
                     </div>
 

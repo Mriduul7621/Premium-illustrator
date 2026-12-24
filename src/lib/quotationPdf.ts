@@ -394,7 +394,7 @@ export async function createQuotationPdf(options: QuotationOptions, generatedAt 
             labelLines.slice(0, 2).forEach((line, k) =>
               text(line, x + 3.5, rowTop + k * 3, 7, card.dark ? (j === 1 ? BRAND : ON_DARK_MUTED) : MUTED, j === 1));
             rightText(row.value, x + cardWidth - 3.5, rowTop + (labelLines.length > 1 ? 6.5 : 3.8),
-              j === 1 ? 9.5 : 8.5, card.dark && j === 1 ? ORANGE : card.dark ? '#e6efe4' : INK, true);
+              row.value.length > 20 ? 7.8 : j === 1 ? 9.5 : 8.5, card.dark && j === 1 ? ORANGE : card.dark ? '#e6efe4' : INK, true);
           });
         });
         y = top + cardHeight + 5;
@@ -415,7 +415,7 @@ export async function createQuotationPdf(options: QuotationOptions, generatedAt 
           pdf.roundedRect(LEFT, top, WIDTH, headHeight, 2, 2, 'D');
           titleLines.forEach((line, i) => text(line, LEFT + 4, top + 6 + i * 4, 9, INK, true));
           subLines.forEach((line, i) => text(line, LEFT + 4, top + 7 + titleLines.length * 4 + i * 3.6, 7.8, BODY));
-          rightText(block.value, 190, top + headHeight / 2 + 2, 12, ['accumulated-maturity', 'tax-rebate', 'hospital-discount'].includes(block.id) ? BRAND : INK, true);
+          rightText(block.value, 190, top + headHeight / 2 + 2, block.value.length > 20 ? 10 : 12, ['accumulated-maturity', 'tax-rebate', 'hospital-discount'].includes(block.id) ? BRAND : INK, true);
           y = top + headHeight + 2;
           for (const group of block.groups ?? []) {
             room(9);

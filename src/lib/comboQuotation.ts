@@ -17,8 +17,10 @@ import { formatDateDMY } from './dateFormat';
  * - Policy 2 total paid includes the Elite extra premium (CI + hospital
  *   riders, rider term only) via comboPayableOverTerm / engine
  *   totalPremiumPaid; the bare deposit total is kept separately.
- * - SDPP maturity is the 7% scenario (maturity7). Scenarios are never
- *   averaged, so the benefit is labelled "(at 7% SDPP scenario)".
+ * - SDPP maturity is shown as the 7%-9% scenario range (maturity7 to
+ *   maturity9, Mahadi 2026-12-24): the accumulated total is the range
+ *   Policy 1 + SDPP at 7% to Policy 1 + SDPP at 9%. Scenarios are never
+ *   averaged into a single figure.
  * - SDPP accidental benefit / APTD come from the engine accidentalBenefit
  *   (2x SA capped at BDT 1 crore); accidental death = death cover + that
  *   benefit (Prime: that benefit + paid basic premium / account value).
@@ -45,6 +47,11 @@ import { formatDateDMY } from './dateFormat';
 export function comboMoney(value: number): string {
   if (!Number.isFinite(value)) throw new Error('A quotation amount is invalid. Please recalculate the plan.');
   return `BDT ${new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 }).format(value)}`;
+}
+
+/** Scenario range, e.g. "BDT 10,16,988 - 10,45,123" (7% total to 9% total). */
+export function comboMoneyRange(low: number, high: number): string {
+  return `${comboMoney(low)} - ${new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 }).format(high)}`;
 }
 
 export interface ComboQuotationOptions {
@@ -80,7 +87,11 @@ export interface ComboFigures {
   sdppTotalPaidLabel: string;
   combinedTotalPaid: number;
   sdppMaturity7: number;
+  sdppMaturity9: number;
+  /** Accumulated total at the SDPP 7% scenario (range low end). */
   accumulatedMaturity: number;
+  /** Accumulated total at the SDPP 9% scenario (range high end). */
+  accumulatedMaturity9: number;
   maturityBenefitTitle: string;
   sdppSa: number;
   sdppDeathBenefit: number;
@@ -131,6 +142,7 @@ export function computeComboFigures(options: ComboQuotationOptions): ComboFigure
   const sdppDepositTotal = deposit * multiplier * term;
   const sdppTotalPaid = comboPayableOverTerm(sdppComboData, deposit, multiplier, term);
   const sdppMaturity7 = sdppComboData ? Math.round(sdppComboData.maturity7) : 0;
+  const sdppMaturity9 = sdppComboData ? Math.round(sdppComboData.maturity9) : 0;
 
   const isPrime = sdppPlan.toLowerCase().includes('prime');
   const isElite = sdppPlan.toLowerCase().includes('elite');
@@ -177,8 +189,10 @@ export function computeComboFigures(options: ComboQuotationOptions): ComboFigure
     sdppDepositTotal, sdppTotalPaid,
     sdppTotalPaidLabel: sdppExtraPerPayment > 0 ? 'Total Paid (deposit + extra premium):' : 'Total Deposit Paid:',
     combinedTotalPaid: primaryPaid + sdppTotalPaid,
-    sdppMaturity7, accumulatedMaturity: primaryMaturity + sdppMaturity7,
-    maturityBenefitTitle: 'ACCUMULATED MATURITY BENEFIT (AT 7% SDPP SCENARIO)',
+    sdppMaturity7, sdppMaturity9,
+    accumulatedMaturity: primaryMaturity + sdppMaturity7,
+    accumulatedMaturity9: primaryMaturity + sdppMaturity9,
+    maturityBenefitTitle: 'ACCUMULATED MATURITY BENEFIT (SDPP 7% - 9% SCENARIO)',
     sdppSa, sdppDeathBenefit,
     policy1LifeCover: input.sumAssured, policy2LifeCover: sdppDeathBenefit,
     totalCombinedLifeCoverage: input.sumAssured + sdppDeathBenefit,
@@ -317,14 +331,14 @@ export function buildComboQuotation(options: ComboQuotationOptions): ComboQuotat
             kicker: 'POLICY 2', badge: 'SDPP', title: `SHANTA SDPP - ${f.sdppPlan.toUpperCase()}`,
             rows: [
               { label: f.sdppTotalPaidLabel, value: m(f.sdppTotalPaid) },
-              { label: 'Maturity (at 7% scenario):', value: m(f.sdppMaturity7) },
+              { label: 'Maturity (7% - 9% scenario):', value: comboMoneyRange(f.sdppMaturity7, f.sdppMaturity9) },
             ],
           },
           {
             kicker: 'ACCUMULATED RESULT', badge: 'TOTAL', title: 'TOTAL COMBO BENEFIT', dark: true,
             rows: [
               { label: `Total Paid (${f.term} yrs):`, value: m(f.combinedTotalPaid) },
-              { label: 'ACCUMULATED MATURITY:', value: m(f.accumulatedMaturity) },
+              { label: 'ACCUMULATED MATURITY (7% - 9%):', value: comboMoneyRange(f.accumulatedMaturity, f.accumulatedMaturity9) },
             ],
           },
         ],
@@ -336,8 +350,8 @@ export function buildComboQuotation(options: ComboQuotationOptions): ComboQuotat
         blocks: [
           {
             id: 'accumulated-maturity', title: f.maturityBenefitTitle,
-            subtitle: `Policy 1 (${m(f.primaryMaturity)}) + SDPP (${m(f.sdppMaturity7)})`,
-            value: m(f.accumulatedMaturity),
+            subtitle: `At 7%: Policy 1 (${m(f.primaryMaturity)}) + SDPP (${m(f.sdppMaturity7)}) = ${m(f.accumulatedMaturity)} · At 9%: Policy 1 (${m(f.primaryMaturity)}) + SDPP (${m(f.sdppMaturity9)}) = ${m(f.accumulatedMaturity9)}`,
+            value: comboMoneyRange(f.accumulatedMaturity, f.accumulatedMaturity9),
           },
           {
             id: 'combined-life', title: 'TOTAL COMBINED LIFE COVERAGE (DEATH BENEFIT)',

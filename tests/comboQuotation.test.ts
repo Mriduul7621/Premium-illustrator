@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToString } from 'react-dom/server';
 import PlanQuotationModal from '../src/components/PlanQuotationModal';
-import { buildComboQuotation, computeComboFigures, COMBO_GOOD_TO_KNOW, COMBO_DISCLAIMER } from '../src/lib/comboQuotation';
+import { buildComboQuotation, comboMoneyRange, computeComboFigures, COMBO_GOOD_TO_KNOW, COMBO_DISCLAIMER } from '../src/lib/comboQuotation';
 import { buildQuotationModel, taxRebateAmount } from '../src/lib/quotationModel';
 import { formatCurrency } from '../src/lib/utils';
 import { calculatePremiums } from '../src/services/calculator';
@@ -95,12 +95,24 @@ test('combo Signature/Prime: no extra premium, deposit label unchanged', () => {
   assert.equal(f.sdppTotalPaidLabel, 'Total Deposit Paid:');
 });
 
-test('combo maturity: 7% scenario figure with an accurate label, never averaged', () => {
+test('combo maturity: SDPP 7%-9% range total, never averaged (Mahadi 2026-12-24)', () => {
   const options = eliteCombo();
   const f = computeComboFigures(options);
   assert.equal(f.sdppMaturity7, Math.round(options.sdppComboData.maturity7));
+  assert.equal(f.sdppMaturity9, Math.round(options.sdppComboData.maturity9));
+  assert.ok(f.sdppMaturity9 > f.sdppMaturity7, '9% scenario above 7%');
   assert.equal(f.accumulatedMaturity, f.primaryMaturity + f.sdppMaturity7);
-  assert.equal(f.maturityBenefitTitle, 'ACCUMULATED MATURITY BENEFIT (AT 7% SDPP SCENARIO)');
+  assert.equal(f.accumulatedMaturity9, f.primaryMaturity + f.sdppMaturity9);
+  assert.equal(f.maturityBenefitTitle, 'ACCUMULATED MATURITY BENEFIT (SDPP 7% - 9% SCENARIO)');
+  const range = comboMoneyRange(f.accumulatedMaturity, f.accumulatedMaturity9);
+  const combo = buildComboQuotation(options);
+  const benefits = combo.sections.find(s => s.kind === 'benefits')!;
+  const block = benefits.blocks.find(b => b.id === 'accumulated-maturity')!;
+  assert.equal(block.value, range);
+  assert.ok(block.subtitle.includes(`At 7%:`) && block.subtitle.includes(`At 9%:`));
+  const cards = combo.sections.find(s => s.kind === 'cards')!;
+  assert.ok(JSON.stringify(cards).includes(comboMoneyRange(f.sdppMaturity7, f.sdppMaturity9)));
+  assert.ok(JSON.stringify(cards).includes(range));
   const html = renderPreview(options);
   assert.ok(html.includes(f.maturityBenefitTitle));
   assert.ok(!html.includes('8% AVG'));
