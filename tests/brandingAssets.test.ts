@@ -33,11 +33,11 @@ test('landing background: bundled from the repo, no external raw.githubuserconte
   assert.ok(existsSync(path.join(root, 'Premium Pulse Mobile App BG.jpg')), 'mobile artwork must exist in the repo');
 });
 
-test('service worker: no external artwork, v4 cache, new icon in the app shell', () => {
+test('service worker: no external artwork, v5 cache, new icon in the app shell', () => {
   const sw = read('public/sw.js');
   assert.ok(!sw.includes('raw.githubusercontent'), 'sw.js must not reference raw.githubusercontent');
   assert.ok(!sw.includes('EXTERNAL_ARTWORK'), 'sw.js must not keep the external artwork list');
-  assert.ok(sw.includes("premium-pulse-offline-v4"), 'sw.js cache must be bumped to v4');
+  assert.ok(sw.includes("premium-pulse-offline-v5"), 'sw.js cache must be bumped to v5 (downloads/api bypass, 2026-12-24)');
   assert.ok(sw.includes("'/icon.svg'"), 'app shell must precache the new SVG icon');
   assert.ok(!sw.includes('premium-pulse-app-icon.png'), 'app shell must not precache the retired 11.6 MB icon');
 });
