@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- PremiumPulse brand: olive primary, sunset orange accent. -->
+    <color name="colorPrimary">#978C21</color>
+    <color name="colorPrimaryDark">#7A7019</color>
+    <color name="colorAccent">#F37021</color>
+</resources>

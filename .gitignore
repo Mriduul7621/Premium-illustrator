@@ -9,3 +9,28 @@ coverage/
 
 playwright-report/
 test-results/
+
+# Android — signing material must NEVER be committed (release
+# keystore lives in ~/workspace/premiumpulse-signing/ + as
+# base64 in GitHub Secrets, never in the repo)
+*.jks
+*.keystore
+*.apk
+*.aab
+google-services.json
+android/keystore.properties
+# Android build outputs + SDK-local files
+android/.gradle/
+android/app/build/
+android/build/
+android/local.properties
+android/capacitor-cordova-android-plugins/
+# Gradle wrapper jar is a binary: CI installs Gradle via
+# gradle/actions/setup-gradle (see .github/workflows/android.yml)
+android/gradle/wrapper/gradle-wrapper.jar
+# cap sync outputs (regenerated every build)
+android/app/src/main/assets/public/
+android/app/src/main/assets/capacitor.config.json
+android/app/src/main/assets/capacitor.plugins.json
+android/app/capacitor.build.gradle
+android/capacitor.settings.gradle

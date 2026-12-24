@@ -1,4 +1,4 @@
-const CACHE = 'premium-pulse-offline-v4';
+const CACHE = 'premium-pulse-offline-v5';
 const APP_SHELL = ['/', '/index.html', '/shanta-life-logo.png', '/icon.svg', '/manifest.webmanifest', '/fonts/NotoSansBengali.ttf'];
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
@@ -26,6 +26,10 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
   const sameOrigin = url.origin === self.location.origin;
   if (!sameOrigin) return;
+  // Never cache the app-download channel or API: version.json
+  // must always be fresh (force-update floor) and the APK is
+  // far too large for Cache Storage (Mahadi 2026-12-24).
+  if (url.pathname.startsWith('/downloads/') || url.pathname.startsWith('/api/')) return;
   if (request.mode === 'navigate' && sameOrigin) {
     event.respondWith((async () => {
       try {
