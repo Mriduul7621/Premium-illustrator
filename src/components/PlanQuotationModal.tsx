@@ -247,7 +247,7 @@ export default function PlanQuotationModal({
 
   return (
     <div className={embedded ? "w-full flex justify-center print:block" : "fixed inset-0 z-50 overflow-y-auto bg-slate-900/80 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 md:p-6 print:p-0 print:bg-white print:fixed print:inset-0"}>
-      <div className={embedded ? "w-full min-w-0 flex flex-col bg-slate-100 print:bg-white" : "bg-white rounded-2xl md:rounded-3xl shadow-2xl max-w-7xl w-full max-h-[92vh] flex flex-col overflow-hidden border border-slate-200 print:max-h-none print:shadow-none print:border-none print:rounded-none print:w-full"}>
+      <div className={embedded ? `w-full min-w-0 flex flex-col ${isComboEnabled ? 'bg-[#f7f2e9]' : 'bg-slate-100'} print:bg-white` : "bg-white rounded-2xl md:rounded-3xl shadow-2xl max-w-7xl w-full max-h-[92vh] flex flex-col overflow-hidden border border-slate-200 print:max-h-none print:shadow-none print:border-none print:rounded-none print:w-full"}>
         
         {/* Modal close only (dialog mode). Print / Download PDF live at the
             very end of the preview now, after all content — a button bar
@@ -265,7 +265,7 @@ export default function PlanQuotationModal({
         )}
 
         {/* Document Scroll Area */}
-        <div ref={documentAreaRef} className={cn("overflow-auto p-3 sm:p-6 space-y-8 print:p-0 print:overflow-visible text-slate-800 font-sans", embedded && "w-full", (isComboEnabled || isSDPP) ? "bg-slate-100" : "bg-[#f7f8ef]")} id={embedded ? "quotation-document-inline" : "quotation-document"} onTouchStart={handleTouchStart} onTouchMove={handleTouchMove} onTouchEnd={handleTouchEnd} onTouchCancel={handleTouchEnd} style={{ touchAction: "pan-x pan-y" }}>
+        <div ref={documentAreaRef} className={cn("overflow-auto p-3 sm:p-6 space-y-8 print:p-0 print:overflow-visible text-slate-800 font-sans", embedded && "w-full", isComboEnabled ? "bg-[#f7f2e9] text-[#193b37]" : isSDPP ? "bg-slate-100" : "bg-[#f7f8ef]")} id={embedded ? "quotation-document-inline" : "quotation-document"} onTouchStart={handleTouchStart} onTouchMove={handleTouchMove} onTouchEnd={handleTouchEnd} onTouchCancel={handleTouchEnd} style={{ touchAction: "pan-x pan-y" }}>
           
           {/* Combo & SDPP keep the existing paper-sheet layout */}
           {(isComboEnabled || isSDPP) && (
@@ -273,7 +273,7 @@ export default function PlanQuotationModal({
             ref={page1Ref}
             data-quotation-content="true"
             data-page="1"
-            className="bg-white space-y-6 print:border-none print:shadow-none" style={{ zoom: fitZoom * documentZoom, width: 800, minWidth: 800, minHeight: 1131, boxSizing: 'border-box', padding: '24px 28px', margin: '0 auto', borderRadius: 0, border: 'none', boxShadow: '0 8px 28px rgba(15, 23, 42, 0.10)' }}
+            className="bg-white space-y-6 print:border-none print:shadow-none" style={{ zoom: fitZoom * documentZoom, width: 800, minWidth: 800, minHeight: 1131, boxSizing: 'border-box', padding: '24px 28px', margin: '0 auto', borderRadius: 0, border: 'none', boxShadow: isComboEnabled ? '0 8px 28px rgba(25, 59, 55, 0.12)' : '0 8px 28px rgba(15, 23, 42, 0.10)' }}
           >
             
             {/* Header / Letterhead */}
@@ -289,14 +289,14 @@ export default function PlanQuotationModal({
                 <span className="inline-block bg-brand-primary/10 text-brand-primary text-[10px] font-black uppercase px-3 py-1 rounded-full border border-brand-primary/20">
                   UNOFFICIAL SAMPLE ILLUSTRATION
                 </span>
-                <p className="text-[11px] text-slate-500 font-medium pt-1">
+                <p className={cn("text-[11px] text-slate-500 font-medium pt-1", isComboEnabled && "text-[#64736f]")}>
                   Date: {formatDateDMY(issueDateStr)} {!isComboEnabled && !isSDPP && '• Page 1 of 2'}
                 </p>
               </div>
             </div>
 
             {/* Document Title Banner */}
-            <div className="bg-slate-900 text-white p-4 rounded-xl flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">
+            <div className={cn("bg-slate-900 text-white p-4 rounded-xl flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left", isComboEnabled && "bg-[#193b37]")}>
               <div>
                 <p className="text-[10px] font-black text-brand-primary uppercase tracking-[0.2em]">
                   Proposal Quotation Statement
@@ -308,8 +308,8 @@ export default function PlanQuotationModal({
                 </h2>
               </div>
               <div className="bg-brand-primary/20 border border-brand-primary/40 px-4 py-2 rounded-lg text-right flex-shrink-0">
-                <span className="text-[9px] text-slate-300 uppercase block font-bold">Policy Term</span>
-                <span className="text-sm font-black font-mono text-brand-primary">{input.term} Years</span>
+                <span className={cn("text-[9px] text-slate-300 uppercase block font-bold", isComboEnabled && "text-[#d9e6da]")}>Policy Term</span>
+                <span className={cn("text-sm font-black font-mono text-brand-primary", isComboEnabled && "text-[#F37021]")}>{input.term} Years</span>
               </div>
             </div>
 
@@ -317,57 +317,57 @@ export default function PlanQuotationModal({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               
               {/* Proposer Info */}
-              <div className="bg-slate-50 border border-slate-200 rounded-xl p-5 space-y-3">
-                <h4 className="text-xs font-black uppercase tracking-wider text-brand-primary border-b border-slate-200 pb-2 flex items-center gap-2">
+              <div className={cn("bg-slate-50 border border-slate-200 rounded-xl p-5 space-y-3", isComboEnabled && "bg-[#faf7ee] border-[#e7dfc9]")}>
+                <h4 className={cn("text-xs font-black uppercase tracking-wider text-brand-primary border-b border-slate-200 pb-2 flex items-center gap-2", isComboEnabled && "border-[#e7dfc9]")}>
                   <User className="w-4 h-4 text-brand-primary" /> Client Profile Details
                 </h4>
                 <div className="grid grid-cols-2 gap-y-2 text-xs">
                   <div>
-                    <span className="text-slate-500 text-[10px] uppercase font-bold block">Applicant Name</span>
-                    <strong className="text-slate-900 font-bold">{input.name || 'Valued Client'}</strong>
+                    <span className={cn("text-slate-500 text-[10px] uppercase font-bold block", isComboEnabled && "text-[#64736f]")}>Applicant Name</span>
+                    <strong className={cn("text-slate-900 font-bold", isComboEnabled && "text-[#193b37]")}>{input.name || 'Valued Client'}</strong>
                   </div>
                   <div>
-                    <span className="text-slate-500 text-[10px] uppercase font-bold block">Gender / Age</span>
-                    <strong className="text-slate-900 font-bold">{input.gender}, {input.age} Years</strong>
+                    <span className={cn("text-slate-500 text-[10px] uppercase font-bold block", isComboEnabled && "text-[#64736f]")}>Gender / Age</span>
+                    <strong className={cn("text-slate-900 font-bold", isComboEnabled && "text-[#193b37]")}>{input.gender}, {input.age} Years</strong>
                   </div>
                   <div>
-                    <span className="text-slate-500 text-[10px] uppercase font-bold block">Date of Birth</span>
-                    <strong className="text-slate-900 font-bold font-mono">{formatDateDMY(input.dob) || 'N/A'}</strong>
+                    <span className={cn("text-slate-500 text-[10px] uppercase font-bold block", isComboEnabled && "text-[#64736f]")}>Date of Birth</span>
+                    <strong className={cn("text-slate-900 font-bold font-mono", isComboEnabled && "text-[#193b37]")}>{formatDateDMY(input.dob) || 'N/A'}</strong>
                   </div>
                   <div>
-                    <span className="text-slate-500 text-[10px] uppercase font-bold block">Phone / Contact</span>
-                    <strong className="text-slate-900 font-bold">{input.phone || 'N/A'}</strong>
+                    <span className={cn("text-slate-500 text-[10px] uppercase font-bold block", isComboEnabled && "text-[#64736f]")}>Phone / Contact</span>
+                    <strong className={cn("text-slate-900 font-bold", isComboEnabled && "text-[#193b37]")}>{input.phone || 'N/A'}</strong>
                   </div>
                   {input.email && (
                     <div className="col-span-2">
-                      <span className="text-slate-500 text-[10px] uppercase font-bold block">Email Address</span>
-                      <strong className="text-slate-900 font-bold">{input.email}</strong>
+                      <span className={cn("text-slate-500 text-[10px] uppercase font-bold block", isComboEnabled && "text-[#64736f]")}>Email Address</span>
+                      <strong className={cn("text-slate-900 font-bold", isComboEnabled && "text-[#193b37]")}>{input.email}</strong>
                     </div>
                   )}
                 </div>
               </div>
 
               {/* Policy Settings Info */}
-              <div className="bg-slate-50 border border-slate-200 rounded-xl p-5 space-y-3">
-                <h4 className="text-xs font-black uppercase tracking-wider text-brand-primary border-b border-slate-200 pb-2 flex items-center gap-2">
+              <div className={cn("bg-slate-50 border border-slate-200 rounded-xl p-5 space-y-3", isComboEnabled && "bg-[#faf7ee] border-[#e7dfc9]")}>
+                <h4 className={cn("text-xs font-black uppercase tracking-wider text-brand-primary border-b border-slate-200 pb-2 flex items-center gap-2", isComboEnabled && "border-[#e7dfc9]")}>
                   <Shield className="w-4 h-4 text-brand-primary" /> Policy Parameters
                 </h4>
                 <div className="grid grid-cols-2 gap-y-2 text-xs">
                   <div>
-                    <span className="text-slate-500 text-[10px] uppercase font-bold block">Payment Mode</span>
-                    <strong className="text-slate-900 font-bold">{input.paymentMethod}</strong>
+                    <span className={cn("text-slate-500 text-[10px] uppercase font-bold block", isComboEnabled && "text-[#64736f]")}>Payment Mode</span>
+                    <strong className={cn("text-slate-900 font-bold", isComboEnabled && "text-[#193b37]")}>{input.paymentMethod}</strong>
                   </div>
                   <div>
-                    <span className="text-slate-500 text-[10px] uppercase font-bold block">Policy Duration</span>
-                    <strong className="text-slate-900 font-bold">{input.term} Years</strong>
+                    <span className={cn("text-slate-500 text-[10px] uppercase font-bold block", isComboEnabled && "text-[#64736f]")}>Policy Duration</span>
+                    <strong className={cn("text-slate-900 font-bold", isComboEnabled && "text-[#193b37]")}>{input.term} Years</strong>
                   </div>
                   <div>
-                    <span className="text-slate-500 text-[10px] uppercase font-bold block">Target Sum Assured</span>
+                    <span className={cn("text-slate-500 text-[10px] uppercase font-bold block", isComboEnabled && "text-[#64736f]")}>Target Sum Assured</span>
                     <strong className="text-brand-primary font-black font-mono text-sm">{formatCurrency(displayTargetSumAssured)}</strong>
                   </div>
                   <div>
-                    <span className="text-slate-500 text-[10px] uppercase font-bold block">Issue Date</span>
-                    <strong className="text-slate-900 font-bold font-mono">{formatDateDMY(issueDateStr)}</strong>
+                    <span className={cn("text-slate-500 text-[10px] uppercase font-bold block", isComboEnabled && "text-[#64736f]")}>Issue Date</span>
+                    <strong className={cn("text-slate-900 font-bold font-mono", isComboEnabled && "text-[#193b37]")}>{formatDateDMY(issueDateStr)}</strong>
                   </div>
                 </div>
               </div>
@@ -379,47 +379,47 @@ export default function PlanQuotationModal({
               <div className="space-y-6">
                 
                 {/* 1. Combined Premium / Deposit Banner */}
-                <div className="bg-slate-900 rounded-2xl p-5 sm:p-6 text-white space-y-4 shadow-md border border-slate-800">
+                <div className="bg-[#193b37] rounded-2xl p-5 sm:p-6 text-white space-y-4 shadow-md border border-[#24504a]">
                   <div className="flex justify-between items-center text-xs">
                     <span className="bg-brand-primary/20 border border-brand-primary/30 text-brand-primary text-[10px] font-black uppercase px-2.5 py-1 rounded tracking-wider">
                       COMBINED PREMIUM / DEPOSIT
                     </span>
-                    <span className="text-[11px] font-black uppercase tracking-wider text-slate-300">
+                    <span className="text-[11px] font-black uppercase tracking-wider text-[#d9e6da]">
                       POLICY TERM <strong className="text-white font-mono text-sm ml-1">{input.term} Years</strong>
                     </span>
                   </div>
 
                   <div className="text-center py-2 space-y-1">
-                    <h3 className="text-xs font-black uppercase tracking-wider text-slate-300">
+                    <h3 className="text-xs font-black uppercase tracking-wider text-[#d9e6da]">
                       TOTAL PAYABLE PREMIUM ({input.paymentMethod.toUpperCase()})
                     </h3>
                     <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-brand-primary/90 pt-1">
                       COMBINED TOTAL ({input.paymentMethod.toUpperCase()})
                     </div>
-                    <div className="text-3xl sm:text-4xl font-black font-mono tracking-tight text-brand-primary drop-shadow-sm">
+                    <div className="text-3xl sm:text-4xl font-black font-mono tracking-tight text-[#F37021] drop-shadow-sm">
                       {formatCurrency(comboFigures.combinedPerPayment)}
                     </div>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-                    <div className="bg-slate-800/80 border border-slate-700/80 p-3 rounded-xl flex justify-between items-center">
+                    <div className="bg-[#24504a] border border-[#35685e] p-3 rounded-xl flex justify-between items-center">
                       <div>
-                        <div className="font-bold text-slate-300 uppercase text-[10px] tracking-wide">
+                        <div className="font-bold text-[#d9e6da] uppercase text-[10px] tracking-wide">
                           POLICY 1: {selectedProduct?.productName || 'PRIMARY PLAN'}
                         </div>
-                        <div className="text-[10px] text-slate-400 font-medium">{input.paymentMethod} Premium</div>
+                        <div className="text-[10px] text-[#a9c2b2] font-medium">{input.paymentMethod} Premium</div>
                       </div>
                       <div className="font-mono font-black text-sm text-white">
                         {formatCurrency(selectedProduct?.totalPremium?.[input.paymentMethod] || 0)}
                       </div>
                     </div>
 
-                    <div className="bg-slate-800/80 border border-slate-700/80 p-3 rounded-xl flex justify-between items-center">
+                    <div className="bg-[#24504a] border border-[#35685e] p-3 rounded-xl flex justify-between items-center">
                       <div>
-                        <div className="font-bold text-slate-300 uppercase text-[10px] tracking-wide">
+                        <div className="font-bold text-[#d9e6da] uppercase text-[10px] tracking-wide">
                           POLICY 2: SHANTA SDPP - {comboSdppPlan.toUpperCase()}
                         </div>
-                        <div className="text-[10px] text-slate-400 font-medium">{comboSdppPaymentMethod} Deposit{comboFigures.sdppExtraPerPayment > 0 ? ` ${formatCurrency(comboSdppDeposit || 0)} + Extra premium ${formatCurrency(comboFigures.sdppExtraPerPayment)}` : ''}</div>
+                        <div className="text-[10px] text-[#a9c2b2] font-medium">{comboSdppPaymentMethod} Deposit{comboFigures.sdppExtraPerPayment > 0 ? ` ${formatCurrency(comboSdppDeposit || 0)} + Extra premium ${formatCurrency(comboFigures.sdppExtraPerPayment)}` : ''}</div>
                       </div>
                       <div className="font-mono font-black text-sm text-white">
                         {formatCurrency(comboFigures.sdppPayablePerPayment)}
@@ -429,60 +429,60 @@ export default function PlanQuotationModal({
                 </div>
 
                 {/* 2. Accumulated Combo Valuation */}
-                <div className="bg-slate-50/80 border border-slate-200 rounded-2xl p-5 space-y-4 shadow-sm">
-                  <div className="flex justify-between items-center border-b border-slate-200/80 pb-3">
+                <div className="bg-[#f7f2e9] border border-[#e7dfc9] rounded-2xl p-5 space-y-4 shadow-sm">
+                  <div className="flex justify-between items-center border-b border-[#dce4da] pb-3">
                     <div className="flex items-center gap-2">
                       <span className="bg-brand-primary/10 text-brand-primary border border-brand-primary/20 text-[10px] font-black uppercase px-2.5 py-1 rounded-full flex items-center gap-1.5">
                         <Sparkles className="w-3 h-3 text-brand-primary" /> COMBO PACKAGE ACTIVE
                       </span>
-                      <h3 className="text-sm font-black uppercase tracking-wider text-slate-900">
+                      <h3 className="text-sm font-black uppercase tracking-wider text-[#193b37]">
                         ACCUMULATED COMBO VALUATION
                       </h3>
                     </div>
-                    <span className="text-[10px] font-bold uppercase text-slate-500">
-                      POLICY TERM <strong className="font-mono text-slate-900">{input.term} Years</strong>
+                    <span className="text-[10px] font-bold uppercase text-[#64736f]">
+                      POLICY TERM <strong className="font-mono text-[#193b37]">{input.term} Years</strong>
                     </span>
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     {/* Policy 1 Card */}
-                    <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+                    <div className="bg-white border border-[#dce4da] rounded-xl p-4 space-y-3">
                       <div className="flex justify-between items-center">
-                        <span className="text-[10px] font-bold uppercase text-slate-400">POLICY 1</span>
-                        <span className="bg-slate-100 text-slate-700 text-[9px] font-extrabold uppercase px-2 py-0.5 rounded">Primary</span>
+                        <span className="text-[10px] font-bold uppercase text-[#64736f]">POLICY 1</span>
+                        <span className="bg-[#f0ecd9] text-[#3d4f4a] text-[9px] font-extrabold uppercase px-2 py-0.5 rounded">Primary</span>
                       </div>
-                      <div className="text-[11px] leading-tight font-black uppercase text-slate-900">
+                      <div className="text-[11px] leading-tight font-black uppercase text-[#193b37]">
                         {selectedProduct?.productName || 'Primary Plan'}
                       </div>
-                      <div className="border-t border-slate-100 pt-2 space-y-2 text-xs">
+                      <div className="border-t border-[#e6ece3] pt-2 space-y-2 text-xs">
                         <div className="space-y-0.5">
-                          <div className="text-[10px] text-slate-500 font-medium">Total Premium Paid:</div>
-                          <div className="font-mono font-bold text-slate-900 text-right">{formatCurrency(primaryPaid)}</div>
+                          <div className="text-[10px] text-[#64736f] font-medium">Total Premium Paid:</div>
+                          <div className="font-mono font-bold text-[#193b37] text-right">{formatCurrency(primaryPaid)}</div>
                         </div>
                         <div className="space-y-0.5">
-                          <div className="text-[10px] text-slate-500 font-medium">Maturity Benefit:</div>
-                          <div className="font-mono font-bold text-slate-900 text-right">{formatCurrency(primaryMaturity)}</div>
+                          <div className="text-[10px] text-[#64736f] font-medium">Maturity Benefit:</div>
+                          <div className="font-mono font-bold text-[#193b37] text-right">{formatCurrency(primaryMaturity)}</div>
                         </div>
                       </div>
                     </div>
 
                     {/* Policy 2 Card */}
-                    <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+                    <div className="bg-white border border-[#dce4da] rounded-xl p-4 space-y-3">
                       <div className="flex justify-between items-center">
-                        <span className="text-[10px] font-bold uppercase text-slate-400">POLICY 2</span>
+                        <span className="text-[10px] font-bold uppercase text-[#64736f]">POLICY 2</span>
                         <span className="bg-brand-primary/10 text-brand-primary text-[9px] font-extrabold uppercase px-2 py-0.5 rounded">SDPP</span>
                       </div>
-                      <div className="text-[11px] leading-tight font-black uppercase text-slate-900">
+                      <div className="text-[11px] leading-tight font-black uppercase text-[#193b37]">
                         SHANTA SDPP - {comboSdppPlan.toUpperCase()}
                       </div>
-                      <div className="border-t border-slate-100 pt-2 space-y-2 text-xs">
+                      <div className="border-t border-[#e6ece3] pt-2 space-y-2 text-xs">
                         <div className="space-y-0.5">
-                          <div className="text-[10px] text-slate-500 font-medium">{comboFigures.sdppTotalPaidLabel}</div>
-                          <div className="font-mono font-bold text-slate-900 text-right">{formatCurrency(comboSdppTotalPaid)}</div>
+                          <div className="text-[10px] text-[#64736f] font-medium">{comboFigures.sdppTotalPaidLabel}</div>
+                          <div className="font-mono font-bold text-[#193b37] text-right">{formatCurrency(comboSdppTotalPaid)}</div>
                         </div>
                         <div className="space-y-0.5">
-                          <div className="text-[10px] text-slate-500 font-medium">Maturity (at 7% scenario):</div>
-                          <div className="font-mono font-bold text-slate-900 text-right">
+                          <div className="text-[10px] text-[#64736f] font-medium">Maturity (at 7% scenario):</div>
+                          <div className="font-mono font-bold text-[#193b37] text-right">
                             {formatCurrency(sdppComboMaturity)}
                           </div>
                         </div>
@@ -490,22 +490,22 @@ export default function PlanQuotationModal({
                     </div>
 
                     {/* Accumulated Result Card */}
-                    <div className="bg-slate-900 text-white border border-slate-800 rounded-xl p-4 space-y-3 shadow-sm">
+                    <div className="bg-[#193b37] text-white border border-[#24504a] rounded-xl p-4 space-y-3 shadow-sm">
                       <div className="flex justify-between items-center">
-                        <span className="text-[10px] font-bold uppercase text-slate-400">ACCUMULATED RESULT</span>
+                        <span className="text-[10px] font-bold uppercase text-[#a9c2b2]">ACCUMULATED RESULT</span>
                         <span className="bg-brand-primary/20 text-brand-primary text-[9px] font-black uppercase px-2 py-0.5 rounded">TOTAL</span>
                       </div>
                       <div className="text-[11px] leading-tight font-black uppercase text-white">
                         TOTAL COMBO BENEFIT
                       </div>
-                      <div className="border-t border-slate-800 pt-2 space-y-2 text-xs">
+                      <div className="border-t border-[#24504a] pt-2 space-y-2 text-xs">
                         <div className="space-y-0.5">
-                          <div className="text-[10px] text-slate-400 font-medium">Total Paid ({input.term} yrs):</div>
-                          <div className="font-mono font-bold text-slate-200 text-right">{formatCurrency(combinedTotalPaid)}</div>
+                          <div className="text-[10px] text-[#a9c2b2] font-medium">Total Paid ({input.term} yrs):</div>
+                          <div className="font-mono font-bold text-[#e6efe4] text-right">{formatCurrency(combinedTotalPaid)}</div>
                         </div>
-                        <div className="space-y-0.5 pt-1 border-t border-slate-800">
+                        <div className="space-y-0.5 pt-1 border-t border-[#24504a]">
                           <div className="text-[10px] font-black uppercase text-brand-primary">ACCUMULATED MATURITY:</div>
-                          <div className="font-mono font-black text-brand-primary text-right text-base">
+                          <div className="font-mono font-black text-[#F37021] text-right text-base">
                             {formatCurrency(primaryMaturity + sdppComboMaturity)}
                           </div>
                         </div>
@@ -515,12 +515,12 @@ export default function PlanQuotationModal({
                 </div>
 
                 {/* 3. Accumulated Combo Benefits */}
-                <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4 shadow-sm">
-                  <div className="border-b border-slate-200 pb-3">
-                    <h3 className="text-sm font-black uppercase tracking-wider text-slate-900 flex items-center gap-2">
+                <div className="bg-white border border-[#dce4da] rounded-2xl p-5 space-y-4 shadow-sm">
+                  <div className="border-b border-[#dce4da] pb-3">
+                    <h3 className="text-sm font-black uppercase tracking-wider text-[#193b37] flex items-center gap-2">
                       <Sparkles className="w-4 h-4 text-brand-primary" /> ACCUMULATED COMBO BENEFITS
                     </h3>
-                    <p className="text-[11px] text-slate-500 font-medium pt-0.5">
+                    <p className="text-[11px] text-[#64736f] font-medium pt-0.5">
                       Combined coverage and benefits across both Policy 1 and SDPP Package
                     </p>
                   </div>
@@ -528,10 +528,10 @@ export default function PlanQuotationModal({
                   <div className="space-y-3.5">
                     
                     {/* 1. Accumulated Maturity Benefit */}
-                    <div className="bg-slate-50/80 border border-slate-200 rounded-xl p-3.5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
+                    <div className="bg-[#f3f6ef] border border-[#dce4da] rounded-xl p-3.5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
                       <div>
-                        <div className="text-xs font-black uppercase text-slate-900">{comboFigures.maturityBenefitTitle}</div>
-                        <div className="text-[11px] text-slate-500 font-medium">
+                        <div className="text-xs font-black uppercase text-[#193b37]">{comboFigures.maturityBenefitTitle}</div>
+                        <div className="text-[11px] text-[#64736f] font-medium">
                           Policy 1 ({formatCurrency(primaryMaturity)}) + SDPP ({formatCurrency(sdppComboMaturity)})
                         </div>
                       </div>
@@ -541,40 +541,40 @@ export default function PlanQuotationModal({
                     </div>
 
                     {/* 2. Total Combined Life Coverage */}
-                    <div className="bg-slate-50/80 border border-slate-200 rounded-xl p-3.5 space-y-3">
-                      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 border-b border-slate-200/80 pb-2">
+                    <div className="bg-[#f3f6ef] border border-[#dce4da] rounded-xl p-3.5 space-y-3">
+                      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 border-b border-[#dce4da] pb-2">
                         <div>
-                          <div className="text-xs font-black uppercase text-slate-900">TOTAL COMBINED LIFE COVERAGE (DEATH BENEFIT)</div>
-                          <div className="text-[11px] text-slate-500 font-medium">
+                          <div className="text-xs font-black uppercase text-[#193b37]">TOTAL COMBINED LIFE COVERAGE (DEATH BENEFIT)</div>
+                          <div className="text-[11px] text-[#64736f] font-medium">
                             Policy 1 SA ({formatCurrency(input.sumAssured)}) + Policy 2 SDPP Cover ({formatCurrency(sdppDeathBenefitVal)}) {isChildPlan ? '+ Monthly Stipend' : ''}
                           </div>
                         </div>
-                        <div className="font-mono font-black text-lg text-slate-900 text-right">
+                        <div className="font-mono font-black text-lg text-[#193b37] text-right">
                           {formatCurrency(totalCombinedLifeCoverage)}
                         </div>
                       </div>
 
-                      <div className="bg-white p-3 rounded-lg border border-slate-200 space-y-1.5 text-xs">
-                        <div className="text-[10px] font-black uppercase tracking-wider text-slate-900 pb-1 border-b border-slate-100">
+                      <div className="bg-white p-3 rounded-lg border border-[#dce4da] space-y-1.5 text-xs">
+                        <div className="text-[10px] font-black uppercase tracking-wider text-[#193b37] pb-1 border-b border-[#e6ece3]">
                           {selectedProduct?.productName?.toUpperCase() || 'PRIMARY PLAN'} & SDPP DEATH BENEFITS BREAKDOWN
                         </div>
-                        <div className="flex justify-between items-center text-slate-700">
+                        <div className="flex justify-between items-center text-[#3d4f4a]">
                           <span>Policy 1 ({selectedProduct?.productName || 'Primary Plan'} Sum Assured at Maturity):</span>
-                          <span className="font-mono font-bold text-slate-900">{formatCurrency(input.sumAssured)}</span>
+                          <span className="font-mono font-bold text-[#193b37]">{formatCurrency(input.sumAssured)}</span>
                         </div>
                         {isChildPlan && (
-                          <div className="flex justify-between items-center text-slate-700">
+                          <div className="flex justify-between items-center text-[#3d4f4a]">
                             <span>Policy 1 (Monthly Education Stipend):</span>
-                            <span className="font-mono font-bold text-slate-900">{formatCurrency(comboFigures.childStipendMonthly)} / Month</span>
+                            <span className="font-mono font-bold text-[#193b37]">{formatCurrency(comboFigures.childStipendMonthly)} / Month</span>
                           </div>
                         )}
-                        <div className="flex justify-between items-center text-slate-700">
+                        <div className="flex justify-between items-center text-[#3d4f4a]">
                           <span>Policy 2 (Shanta SDPP - {comboSdppPlan} Life Cover):</span>
-                          <span className="font-mono font-bold text-slate-900">
+                          <span className="font-mono font-bold text-[#193b37]">
                             {formatCurrency(sdppDeathBenefitVal)}
                           </span>
                         </div>
-                        <div className="flex justify-between items-center text-slate-900 font-bold pt-1 border-t border-slate-100">
+                        <div className="flex justify-between items-center text-[#193b37] font-bold pt-1 border-t border-[#e6ece3]">
                           <span>Total Cumulative Death Benefit (Policy 1 SA + Policy 2 SDPP SA):</span>
                           <span className="font-mono text-brand-primary">
                             {formatCurrency(totalCombinedLifeCoverage)}
@@ -584,84 +584,84 @@ export default function PlanQuotationModal({
                     </div>
 
                     {/* 3. Combined Accidental Coverage */}
-                    <div className="bg-slate-50/80 border border-slate-200 rounded-xl p-3.5 space-y-3">
-                      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 border-b border-slate-200/80 pb-2">
+                    <div className="bg-[#f3f6ef] border border-[#dce4da] rounded-xl p-3.5 space-y-3">
+                      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 border-b border-[#dce4da] pb-2">
                         <div>
-                          <div className="text-xs font-black uppercase text-slate-900">COMBINED ACCIDENTAL COVERAGE (POLICY 1 & POLICY 2)</div>
-                          <div className="text-[11px] text-slate-500 font-medium">
+                          <div className="text-xs font-black uppercase text-[#193b37]">COMBINED ACCIDENTAL COVERAGE (POLICY 1 & POLICY 2)</div>
+                          <div className="text-[11px] text-[#64736f] font-medium">
                             Detailed accidental coverage breakdowns for Primary Policy and SDPP
                           </div>
                         </div>
-                        <div className="font-mono font-black text-lg text-slate-900 text-right">
+                        <div className="font-mono font-black text-lg text-[#193b37] text-right">
                           {formatCurrency(totalCumulativeAccidentalDeathBenefit)}
                         </div>
                       </div>
 
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                        <div className="bg-white p-3 rounded-lg border border-slate-200 space-y-2">
-                          <div className="flex justify-between items-center border-b border-slate-100 pb-1">
-                            <span className="text-[10px] font-black uppercase text-slate-900">POLICY 1: PRIMARY POLICY COVERAGE</span>
+                        <div className="bg-white p-3 rounded-lg border border-[#dce4da] space-y-2">
+                          <div className="flex justify-between items-center border-b border-[#e6ece3] pb-1">
+                            <span className="text-[10px] font-black uppercase text-[#193b37]">POLICY 1: PRIMARY POLICY COVERAGE</span>
                             <span className={cn(
                               "text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded",
-                              input.hasAccidentalProtection ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600"
+                              input.hasAccidentalProtection ? "bg-[#e3ecd8] text-[#2c4a43]" : "bg-[#f0ecd9] text-[#55665f]"
                             )}>
                               {input.hasAccidentalProtection ? 'Accidental Rider (2x SA)' : 'Natural Death Cover (1x SA)'}
                             </span>
                           </div>
                           {input.hasAccidentalProtection ? (
-                            <div className="space-y-1 text-[11px] text-slate-700">
+                            <div className="space-y-1 text-[11px] text-[#3d4f4a]">
                               <div className="flex justify-between">
                                 <span>{comboFigures.accidentalDeathLabel}</span>
-                                <span className="font-mono font-bold text-slate-900">{formatCurrency(comboFigures.policy1AccidentalCover)}</span>
+                                <span className="font-mono font-bold text-[#193b37]">{formatCurrency(comboFigures.policy1AccidentalCover)}</span>
                               </div>
                               <div className="flex justify-between">
                                 <span>Permanent Total Disability (PTD - {comboFigures.disabilityLabel.slice(1, -1)}):</span>
-                                <span className="font-mono font-bold text-slate-900">{formatCurrency(comboFigures.policy1DisabilityEach)}</span>
+                                <span className="font-mono font-bold text-[#193b37]">{formatCurrency(comboFigures.policy1DisabilityEach)}</span>
                               </div>
                               <div className="flex justify-between">
                                 <span>Accidental Permanent Partial Disability (PPD - {comboFigures.disabilityLabel.slice(1, -1)}):</span>
-                                <span className="font-mono font-bold text-slate-900">{formatCurrency(comboFigures.policy1DisabilityEach)}</span>
+                                <span className="font-mono font-bold text-[#193b37]">{formatCurrency(comboFigures.policy1DisabilityEach)}</span>
                               </div>
                               <div className="flex justify-between">
                                 <span>{comboFigures.medicalLabel}</span>
-                                <span className="font-mono font-bold text-slate-900">{formatCurrency(comboFigures.policy1MedicalReimbursement)}</span>
+                                <span className="font-mono font-bold text-[#193b37]">{formatCurrency(comboFigures.policy1MedicalReimbursement)}</span>
                               </div>
                             </div>
                           ) : (
-                            <div className="space-y-1 text-[11px] text-slate-700">
+                            <div className="space-y-1 text-[11px] text-[#3d4f4a]">
                               <div className="flex justify-between">
                                 <span>Policy 1 Natural Death Coverage:</span>
-                                <span className="font-mono font-bold text-slate-900">{formatCurrency(input.sumAssured)}</span>
+                                <span className="font-mono font-bold text-[#193b37]">{formatCurrency(input.sumAssured)}</span>
                               </div>
-                              <div className="text-[10px] text-slate-500 italic pt-1 border-t border-slate-100">
+                              <div className="text-[10px] text-[#64736f] italic pt-1 border-t border-[#e6ece3]">
                                 Accidental Rider Not Opted (Natural Death Cover applies)
                               </div>
                             </div>
                           )}
                         </div>
 
-                        <div className="bg-white p-3 rounded-lg border border-slate-200 space-y-2">
-                          <div className="flex justify-between items-center border-b border-slate-100 pb-1">
-                            <span className="text-[10px] font-black uppercase text-slate-900">POLICY 2: SHANTA SDPP ACCIDENTAL PROTECTION</span>
+                        <div className="bg-white p-3 rounded-lg border border-[#dce4da] space-y-2">
+                          <div className="flex justify-between items-center border-b border-[#e6ece3] pb-1">
+                            <span className="text-[10px] font-black uppercase text-[#193b37]">POLICY 2: SHANTA SDPP ACCIDENTAL PROTECTION</span>
                             <span className="bg-brand-primary/10 text-brand-primary text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded">{comboSdppPlan} Plan</span>
                           </div>
-                          <div className="space-y-1.5 text-[11px] text-slate-700">
+                          <div className="space-y-1.5 text-[11px] text-[#3d4f4a]">
                             <div className="flex justify-between items-center">
                               <span>SDPP Accidental Death Coverage:</span>
-                              <span className="font-mono font-bold text-slate-900">
+                              <span className="font-mono font-bold text-[#193b37]">
                                 {sdppAccidentalDeathCoverDisplay}
                               </span>
                             </div>
-                            <div className="text-[9px] text-slate-500 text-right">
+                            <div className="text-[9px] text-[#64736f] text-right">
                               {comboFigures.sdppAccidentalDeathNote}
                             </div>
-                            <div className="flex justify-between items-center pt-1.5 border-t border-slate-100">
+                            <div className="flex justify-between items-center pt-1.5 border-t border-[#e6ece3]">
                               <span>SDPP Permanent Total Disability (APTD):</span>
-                              <span className="font-mono font-bold text-slate-900">
+                              <span className="font-mono font-bold text-[#193b37]">
                                 {formatCurrency(sdppAptdCoverVal)}
                               </span>
                             </div>
-                            <div className="text-[9px] text-slate-500 text-right">
+                            <div className="text-[9px] text-[#64736f] text-right">
                               {comboFigures.sdppAptdNote}
                             </div>
                           </div>
@@ -669,23 +669,23 @@ export default function PlanQuotationModal({
                       </div>
 
                       {/* Cumulative Accidental Death Benefit breakdown card */}
-                      <div className="bg-emerald-50/60 p-3 rounded-lg border border-emerald-200 space-y-2 text-xs">
-                        <div className="text-[10px] font-black uppercase tracking-wider text-emerald-950 border-b border-emerald-200/80 pb-1 flex justify-between items-center">
+                      <div className="bg-[#eef3e6] p-3 rounded-lg border border-[#cdd8bf] space-y-2 text-xs">
+                        <div className="text-[10px] font-black uppercase tracking-wider text-[#193b37] border-b border-[#cdd8bf] pb-1 flex justify-between items-center">
                           <span>CUMULATIVE ACCIDENTAL DEATH COVERAGE BREAKDOWN</span>
-                          <span className="bg-emerald-200/80 text-emerald-900 text-[9px] px-2 py-0.5 rounded font-bold">Policy 1 + Policy 2</span>
+                          <span className="bg-[#dde6cb] text-[#2c4a43] text-[9px] px-2 py-0.5 rounded font-bold">Policy 1 + Policy 2</span>
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-[11px] text-slate-700">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-[11px] text-[#3d4f4a]">
                           <div className="flex justify-between">
                             <span>Policy 1 Coverage ({input.hasAccidentalProtection ? '2x SA Accidental' : '1x SA Natural'}):</span>
-                            <span className="font-mono font-bold text-slate-900">{formatCurrency(policy1AccidentalCover)}</span>
+                            <span className="font-mono font-bold text-[#193b37]">{formatCurrency(policy1AccidentalCover)}</span>
                           </div>
                           <div className="flex justify-between">
                             <span>Policy 2 (SDPP) Accidental Death Coverage:</span>
-                            <span className="font-mono font-bold text-slate-900">{sdppAccidentalDeathCoverDisplay}</span>
+                            <span className="font-mono font-bold text-[#193b37]">{sdppAccidentalDeathCoverDisplay}</span>
                           </div>
                         </div>
-                        <div className="pt-1.5 border-t border-emerald-200/80 flex justify-between items-center font-bold text-slate-900">
-                          <span className="text-[11px] text-emerald-950 font-black uppercase">Total Cumulative Accidental Death Benefit:</span>
+                        <div className="pt-1.5 border-t border-[#cdd8bf] flex justify-between items-center font-bold text-[#193b37]">
+                          <span className="text-[11px] text-[#193b37] font-black uppercase">Total Cumulative Accidental Death Benefit:</span>
                           <span className="font-mono font-black text-brand-primary text-base">
                             {formatCurrency(totalCumulativeAccidentalDeathBenefit)}
                           </span>
@@ -694,36 +694,36 @@ export default function PlanQuotationModal({
                     </div>
 
                     {/* 4. Total Combined Critical Illness Coverage */}
-                    <div className="bg-slate-50/80 border border-slate-200 rounded-xl p-3.5 space-y-3">
-                      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 border-b border-slate-200/80 pb-2">
+                    <div className="bg-[#f3f6ef] border border-[#dce4da] rounded-xl p-3.5 space-y-3">
+                      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 border-b border-[#dce4da] pb-2">
                         <div>
-                          <div className="text-xs font-black uppercase text-slate-900">TOTAL COMBINED CRITICAL ILLNESS COVERAGE</div>
-                          <div className="text-[11px] text-slate-500 font-medium">
+                          <div className="text-xs font-black uppercase text-[#193b37]">TOTAL COMBINED CRITICAL ILLNESS COVERAGE</div>
+                          <div className="text-[11px] text-[#64736f] font-medium">
                             Policy 1 ({formatCurrency(primaryCiVal)}) + Policy 2 SDPP ({formatCurrency(sdppCiVal)})
                           </div>
                         </div>
-                        <div className="font-mono font-black text-lg text-slate-900 text-right">
+                        <div className="font-mono font-black text-lg text-[#193b37] text-right">
                           {formatCurrency(totalCombinedCI)}
                         </div>
                       </div>
 
-                      <div className="bg-white p-3 rounded-lg border border-slate-200 space-y-1.5 text-xs">
-                        <div className="text-[10px] font-black uppercase tracking-wider text-slate-900 pb-1 border-b border-slate-100">
+                      <div className="bg-white p-3 rounded-lg border border-[#dce4da] space-y-1.5 text-xs">
+                        <div className="text-[10px] font-black uppercase tracking-wider text-[#193b37] pb-1 border-b border-[#e6ece3]">
                           CRITICAL ILLNESS COVERAGE BREAKDOWN
                         </div>
-                        <div className="flex justify-between items-center text-slate-700">
+                        <div className="flex justify-between items-center text-[#3d4f4a]">
                           <span>Policy 1 ({selectedProduct?.productName || 'Primary Plan'} Rider):</span>
-                          <span className="font-mono font-bold text-slate-900">
+                          <span className="font-mono font-bold text-[#193b37]">
                             {hasPrimaryCI ? formatCurrency(primaryCiVal) : 'Not Selected (৳0)'}
                           </span>
                         </div>
-                        <div className="flex justify-between items-center text-slate-700">
+                        <div className="flex justify-between items-center text-[#3d4f4a]">
                           <span>Policy 2 (Shanta SDPP - {comboSdppPlan} Plan):</span>
-                          <span className="font-mono font-bold text-slate-900">
+                          <span className="font-mono font-bold text-[#193b37]">
                             {isComboSdppElite ? `${formatCurrency(sdppCiVal)} (In-built 50% SA)` : 'No Coverage (৳0)'}
                           </span>
                         </div>
-                        <div className="flex justify-between items-center text-slate-900 font-bold pt-1 border-t border-slate-100">
+                        <div className="flex justify-between items-center text-[#193b37] font-bold pt-1 border-t border-[#e6ece3]">
                           <span>Total Cumulative Critical Illness Coverage:</span>
                           <span className="font-mono text-brand-primary">
                             {formatCurrency(totalCombinedCI)}
@@ -733,10 +733,10 @@ export default function PlanQuotationModal({
                     </div>
 
                     {/* 5. Estimated Total Tax Rebate (10%) - PLACED AT THE VERY END */}
-                    <div className="bg-slate-50/80 border border-slate-200 rounded-xl p-3.5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
+                    <div className="bg-[#f3f6ef] border border-[#dce4da] rounded-xl p-3.5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
                       <div>
-                        <div className="text-xs font-black uppercase text-slate-900">ESTIMATED TOTAL TAX REBATE (10%)</div>
-                        <div className="text-[11px] text-slate-500 font-medium">
+                        <div className="text-xs font-black uppercase text-[#193b37]">ESTIMATED TOTAL TAX REBATE (10%)</div>
+                        <div className="text-[11px] text-[#64736f] font-medium">
                           Primary Rebate ({formatCurrency(primaryTaxRebate)}) + SDPP Rebate ({formatCurrency(sdppTaxRebate)}) · As per Income Tax Act 2023 (Finance Act 2026)
                         </div>
                       </div>
@@ -746,10 +746,10 @@ export default function PlanQuotationModal({
                     </div>
 
                     {/* 6. Partner hospital lab-test discount — every policy */}
-                    <div className="bg-slate-50/80 border border-slate-200 rounded-xl p-3.5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
+                    <div className="bg-[#f3f6ef] border border-[#dce4da] rounded-xl p-3.5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
                       <div>
-                        <div className="text-xs font-black uppercase text-slate-900">PARTNER HOSPITAL LAB TEST DISCOUNT</div>
-                        <div className="text-[11px] text-slate-500 font-medium">
+                        <div className="text-xs font-black uppercase text-[#193b37]">PARTNER HOSPITAL LAB TEST DISCOUNT</div>
+                        <div className="text-[11px] text-[#64736f] font-medium">
                           At partner hospitals & diagnostic centers · <a href={PARTNER_HOSPITAL_LIST_URL} target="_blank" rel="noreferrer" className="font-bold text-brand-primary underline underline-offset-2 print:hidden">View hospital list →</a>
                         </div>
                       </div>
@@ -1295,11 +1295,11 @@ export default function PlanQuotationModal({
             {(isComboEnabled || isSDPP) && (
               <>
                 {/* Good to know before you decide */}
-                <div className="bg-[#f7f8ef] border border-brand-primary/30 rounded-xl p-4 space-y-2 text-[10px] text-slate-700 leading-relaxed mt-6">
-                  <h4 className="font-bold uppercase tracking-wider text-slate-900 text-[11px]">Good to know before you decide</h4>
+                <div className={cn("bg-[#f7f8ef] border border-brand-primary/30 rounded-xl p-4 space-y-2 text-[10px] text-slate-700 leading-relaxed mt-6", isComboEnabled && "text-[#3d4f4a]")}>
+                  <h4 className={cn("font-bold uppercase tracking-wider text-slate-900 text-[11px]", isComboEnabled && "text-[#193b37]")}>Good to know before you decide</h4>
                   <ul className="list-disc list-inside space-y-1.5 font-medium">
                     <li>You get <strong>31 days of grace</strong> to pay a due premium. If premiums stop after at least 2 years, most plans let you keep a reduced <strong>paid-up</strong> cover instead of surrendering.</li>
-                    <li>If you <strong>surrender early</strong>, the amount you receive (see the year-by-year values) is in the early years <strong>less than the premiums you have paid</strong>. For stage-paying plans the value also falls just after a stage payment, because that money has already been paid to you.</li>
+                    <li>If you <strong>surrender early</strong>, the amount you receive is in the early years <strong>less than the premiums you have paid</strong>. For stage-paying plans the value also falls just after a stage payment, because that money has already been paid to you.</li>
                     <li>Where the plan allows, you may take a <strong>policy loan of up to 80% of the surrender value</strong> from the 4th policy year; interest applies as set by the company from time to time.</li>
                     <li><strong>ETI</strong> (where available) uses part of your surrender value to keep the <strong>full death cover until the original maturity date</strong> and returns the rest in cash. It is protection only - if you survive to maturity, nothing further is payable under ETI.</li>
                     <li>Any <strong>income-tax rebate</strong> depends on your income, the approved investment limit and the NBR rules in force, which can change. No tax saving is guaranteed by this illustration.</li>
@@ -1307,9 +1307,9 @@ export default function PlanQuotationModal({
                   </ul>
                 </div>
 
-                <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 text-[10px] text-slate-600 leading-relaxed mt-6">
-                  <h4 className="font-bold uppercase tracking-wider text-slate-900 flex items-center gap-1.5 text-[11px]">
-                    <Scale className="w-3.5 h-3.5 text-slate-700" /> Important Disclaimer & Notes
+                <div className={cn("bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 text-[10px] text-slate-600 leading-relaxed mt-6", isComboEnabled && "bg-[#faf7ee] border-[#e7dfc9] text-[#55665f]")}>
+                  <h4 className={cn("font-bold uppercase tracking-wider text-slate-900 flex items-center gap-1.5 text-[11px]", isComboEnabled && "text-[#193b37]")}>
+                    <Scale className={cn("w-3.5 h-3.5 text-slate-700", isComboEnabled && "text-[#3d4f4a]")} /> Important Disclaimer & Notes
                   </h4>
                   <ul className="list-disc list-inside space-y-1 font-medium">
                     <li><strong>Unofficial Sample Document:</strong> This illustration is not an official document. It is prepared solely for educational, training, and sales pitching purposes for better understanding.</li>
@@ -1319,7 +1319,7 @@ export default function PlanQuotationModal({
                   </ul>
                 </div>
 
-                <div className="text-center text-[9px] text-slate-400 font-mono pt-2 border-t border-slate-100">
+                <div className={cn("text-center text-[9px] text-slate-400 font-mono pt-2 border-t border-slate-100", isComboEnabled && "text-[#8a9a92] border-[#e6ece3]")}>
                   Generated via T&D Team PremiumPulse Engine • Sample Proposal Document
                 </div>
               </>

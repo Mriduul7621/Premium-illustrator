@@ -42,6 +42,8 @@ test('combo PDF model: section order matches the preview sheet', () => {
   assert.match(combo.title, /Combo Package$/);
   const text = JSON.stringify(combo);
   assert.doesNotMatch(text, /Your policy, year by year|Premium breakdown|Important information & next steps|Covered diseases|8% AVG/);
+  // Mahadi 2026-12-24: combo preview/PDF-e value schedule / year-by-year projection nai.
+  assert.doesNotMatch(text, /Policy value schedule|Year-by-year account projection|see the year-by-year values/);
 });
 
 test('combo preview renders the same headings in the same order as the PDF model', () => {

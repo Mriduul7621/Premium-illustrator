@@ -230,6 +230,23 @@ test('SDPP and combo previews keep the existing layout', () => {
   assert.ok(comboHtml.includes(`Up to ${formatCurrency(23569)}`), 'combo total rebate adds both parts');
 });
 
+test('combo preview uses the Shanta cream/orange/olive/deep-green palette, SDPP unchanged', () => {
+  const comboHtml = renderPreview(comboFixture());
+  // Same hexes as the combo PDF: deep green banners, lighter green inner
+  // cards, orange headline accent, cream/paper card backgrounds.
+  for (const hex of ['bg-[#193b37]', 'bg-[#24504a]', 'text-[#F37021]', 'bg-[#faf7ee]', 'bg-[#f7f2e9]', 'bg-[#f3f6ef]']) {
+    assert.ok(comboHtml.includes(hex), `combo preview carries ${hex}`);
+  }
+  const comboDoc = comboHtml.slice(comboHtml.indexOf('UNOFFICIAL SAMPLE ILLUSTRATION'), comboHtml.indexOf('Generated via'));
+  assert.ok(!comboDoc.includes('bg-slate-900'), 'no navy banner left in the combo document');
+  assert.ok(!comboDoc.includes('bg-slate-800'), 'no slate inner card left in the combo document');
+  assert.ok(!comboDoc.includes('slate'), 'no slate colour left anywhere in the combo document');
+  // The recolor is combo-only: the SDPP paper layout keeps its slate banner.
+  const sdppHtml = renderPreview(quotationFixture('sdpp_elite', 'Monthly', 12));
+  assert.ok(sdppHtml.includes('bg-slate-900'), 'SDPP preview keeps the existing banner colour');
+  assert.ok(!sdppHtml.includes('bg-[#193b37]'), 'SDPP preview is not recoloured');
+});
+
 test('premium breakdown and compare buttons only render when the parent provides the callbacks', () => {
   const options = quotationFixture('endowment', 'Monthly', 15);
   const html = renderToString(React.createElement(PlanQuotationModal, { ...options, isOpen: true, embedded: true, showProjection: false, onClose: () => {} })).replace(/<!-- -->/g, '');

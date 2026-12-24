@@ -243,9 +243,17 @@ export async function createQuotationPdf(options: QuotationOptions, generatedAt 
   // ---- Combo document: renders the combo preview as-is (same content,
   // order and layout structure), from the shared combo model. No
   // year-by-year, separate-policy, breakdown, notes or appendix pages.
-  const DARK = '#0f172a';
-  const BRAND = '#978c21';
-  const SLATE = '#475569';
+  // Combo palette = the Shanta paper palette of the non-combo PDF (deep
+  // green / cream / olive) with the brand orange as the headline accent;
+  // the combo preview uses the same hexes so preview and PDF match.
+  const DARK = INK; // deep green #193b37
+  const DARK_CARD = '#24504a'; // lighter green card on the dark banners
+  const BRAND = '#978c21'; // olive
+  const ORANGE = '#F37021';
+  const ON_DARK = '#d9e6da'; // cream-green text on deep green
+  const ON_DARK_MUTED = '#a9c2b2';
+  const CREAM = '#faf7ee';
+  const BODY = '#55665f';
   function wrapLines(value: string, width: number, size: number, bold = false): string[] {
     pdf.setFont('helvetica', bold ? 'bold' : 'normal');
     pdf.setFontSize(size);
@@ -304,8 +312,8 @@ export async function createQuotationPdf(options: QuotationOptions, generatedAt 
     titleLines.forEach((line, i) => text(line, LEFT + 5, y + 12.5 + i * 5.4, 12.5, '#ffffff', true));
     pdf.setDrawColor(BRAND);
     pdf.roundedRect(152, y + 4, 38, bannerHeight - 8, 1.5, 1.5, 'D');
-    rightText('POLICY TERM', 186, y + 10, 6.5, '#cbd5e1', true);
-    rightText(`${combo.term} Years`, 186, y + 16.5, 11, BRAND, true);
+    rightText('POLICY TERM', 186, y + 10, 6.5, ON_DARK, true);
+    rightText(`${combo.term} Years`, 186, y + 16.5, 11, ORANGE, true);
     y += bannerHeight + 5;
 
     // Client profile + policy parameters grids, side by side
@@ -315,7 +323,7 @@ export async function createQuotationPdf(options: QuotationOptions, generatedAt 
     room(gridHeight + 4);
     const gridTop = y;
     const grid = (x: number, title: string, rows: ComboRow[]) => {
-      pdf.setFillColor(ZEBRA);
+      pdf.setFillColor(CREAM);
       pdf.roundedRect(x, gridTop, colWidth, gridHeight, 2, 2, 'F');
       pdf.setDrawColor(LINE);
       pdf.roundedRect(x, gridTop, colWidth, gridHeight, 2, 2, 'D');
@@ -344,19 +352,19 @@ export async function createQuotationPdf(options: QuotationOptions, generatedAt 
         pdf.setFillColor(DARK);
         pdf.roundedRect(LEFT, top, WIDTH, 50, 2.5, 2.5, 'F');
         text(section.badge, LEFT + 5, top + 7, 7.5, BRAND, true);
-        rightText(section.termLabel, 189, top + 7, 7.5, '#cbd5e1', true);
-        centerText(section.headlineLabel, top + 15, 8, '#cbd5e1', true);
+        rightText(section.termLabel, 189, top + 7, 7.5, ON_DARK, true);
+        centerText(section.headlineLabel, top + 15, 8, ON_DARK, true);
         centerText(section.headlineSubLabel, top + 20, 6.8, BRAND, true);
-        centerText(section.headlineValue, top + 29, 19, BRAND, true);
+        centerText(section.headlineValue, top + 29, 19, ORANGE, true);
         const cardWidth = (WIDTH - 13) / 2;
         section.cards.forEach((card, i) => {
           const x = LEFT + 5 + i * (cardWidth + 3);
-          pdf.setFillColor('#1e293b');
+          pdf.setFillColor(DARK_CARD);
           pdf.roundedRect(x, top + 34, cardWidth, 13, 1.5, 1.5, 'F');
           wrapLines(card.title, cardWidth - 34, 7, true).slice(0, 2)
-            .forEach((line, j) => text(line, x + 3, top + 38.5 + j * 3.2, 7, '#e2e8f0', true));
+            .forEach((line, j) => text(line, x + 3, top + 38.5 + j * 3.2, 7, ON_DARK, true));
           wrapLines(card.subtitle, cardWidth - 34, 6.5).slice(0, 2)
-            .forEach((line, j) => text(line, x + 3, top + 43 + j * 3, 6.5, '#94a3b8'));
+            .forEach((line, j) => text(line, x + 3, top + 43 + j * 3, 6.5, ON_DARK_MUTED));
           rightText(card.value, x + cardWidth - 3, top + 42, 10, '#ffffff', true);
         });
         y = top + 55;
@@ -376,7 +384,7 @@ export async function createQuotationPdf(options: QuotationOptions, generatedAt 
           pdf.roundedRect(x, top, cardWidth, cardHeight, 2, 2, 'F');
           pdf.setDrawColor(LINE);
           pdf.roundedRect(x, top, cardWidth, cardHeight, 2, 2, 'D');
-          text(card.kicker, x + 3.5, top + 5.5, 6.5, MUTED, true);
+          text(card.kicker, x + 3.5, top + 5.5, 6.5, card.dark ? ON_DARK_MUTED : MUTED, true);
           rightText(card.badge.toUpperCase(), x + cardWidth - 3.5, top + 5.5, 6.5, BRAND, true);
           wrapLines(card.title, cardWidth - 7, 8, true).slice(0, 2)
             .forEach((line, j) => text(line, x + 3.5, top + 10.5 + j * 3.6, 8, card.dark ? '#ffffff' : INK, true));
@@ -384,9 +392,9 @@ export async function createQuotationPdf(options: QuotationOptions, generatedAt 
             const rowTop = top + 20 + j * 7.5;
             const labelLines = wrapLines(row.label, cardWidth - 7, 7);
             labelLines.slice(0, 2).forEach((line, k) =>
-              text(line, x + 3.5, rowTop + k * 3, 7, card.dark ? '#cbd5e1' : MUTED, j === 1));
+              text(line, x + 3.5, rowTop + k * 3, 7, card.dark ? (j === 1 ? BRAND : ON_DARK_MUTED) : MUTED, j === 1));
             rightText(row.value, x + cardWidth - 3.5, rowTop + (labelLines.length > 1 ? 6.5 : 3.8),
-              j === 1 ? 9.5 : 8.5, card.dark && j === 1 ? BRAND : card.dark ? '#e2e8f0' : INK, true);
+              j === 1 ? 9.5 : 8.5, card.dark && j === 1 ? ORANGE : card.dark ? '#e6efe4' : INK, true);
           });
         });
         y = top + cardHeight + 5;
@@ -406,8 +414,8 @@ export async function createQuotationPdf(options: QuotationOptions, generatedAt 
           pdf.setDrawColor(LINE);
           pdf.roundedRect(LEFT, top, WIDTH, headHeight, 2, 2, 'D');
           titleLines.forEach((line, i) => text(line, LEFT + 4, top + 6 + i * 4, 9, INK, true));
-          subLines.forEach((line, i) => text(line, LEFT + 4, top + 7 + titleLines.length * 4 + i * 3.6, 7.8, SLATE));
-          rightText(block.value, 190, top + headHeight / 2 + 2, 12, INK, true);
+          subLines.forEach((line, i) => text(line, LEFT + 4, top + 7 + titleLines.length * 4 + i * 3.6, 7.8, BODY));
+          rightText(block.value, 190, top + headHeight / 2 + 2, 12, ['accumulated-maturity', 'tax-rebate', 'hospital-discount'].includes(block.id) ? BRAND : INK, true);
           y = top + headHeight + 2;
           for (const group of block.groups ?? []) {
             room(9);
@@ -427,8 +435,8 @@ export async function createQuotationPdf(options: QuotationOptions, generatedAt 
           const lines = wrapLines(bullet, WIDTH - 6, 8);
           lines.forEach((line, i) => {
             room(3.8);
-            text(i === 0 ? '•' : ' ', LEFT + 1, y + 3, 8, SLATE);
-            text(line, LEFT + 6, y + 3, 8, SLATE);
+            text(i === 0 ? '•' : ' ', LEFT + 1, y + 3, 8, BODY);
+            text(line, LEFT + 6, y + 3, 8, BODY);
             y += 3.8;
           });
           y += 1.2;

@@ -224,7 +224,7 @@ export interface ComboQuotation {
 
 export const COMBO_GOOD_TO_KNOW: string[] = [
   'You get 31 days of grace to pay a due premium. If premiums stop after at least 2 years, most plans let you keep a reduced paid-up cover instead of surrendering.',
-  'If you surrender early, the amount you receive (see the year-by-year values) is in the early years less than the premiums you have paid. For stage-paying plans the value also falls just after a stage payment, because that money has already been paid to you.',
+  'If you surrender early, the amount you receive is in the early years less than the premiums you have paid. For stage-paying plans the value also falls just after a stage payment, because that money has already been paid to you.',
   'Where the plan allows, you may take a policy loan of up to 80% of the surrender value from the 4th policy year; interest applies as set by the company from time to time.',
   'ETI (where available) uses part of your surrender value to keep the full death cover until the original maturity date and returns the rest in cash. It is protection only - if you survive to maturity, nothing further is payable under ETI.',
   'Any income-tax rebate depends on your income, the approved investment limit and the NBR rules in force, which can change. No tax saving is guaranteed by this illustration.',
