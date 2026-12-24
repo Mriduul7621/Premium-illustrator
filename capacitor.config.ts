@@ -19,7 +19,7 @@ const config: CapacitorConfig = {
   appName: 'PremiumPulse',
   webDir: 'dist',
   server: {
-    url: 'https://premium-illustrator-mriduul7621s-projects.vercel.app',
+    url: 'https://premium-illustrator.vercel.app',
     cleartext: false,
   },
   android: {

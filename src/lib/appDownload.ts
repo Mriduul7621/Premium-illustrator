@@ -36,7 +36,7 @@
 import { Capacitor } from '@capacitor/core';
 
 /** Production origin (Capacitor config targets the same). */
-export const APP_ORIGIN = 'https://premium-illustrator-mriduul7621s-projects.vercel.app';
+export const APP_ORIGIN = 'https://premium-illustrator.vercel.app';
 
 /** Where the release APK is served from (published by CI). */
 export const APK_URL = '/downloads/premiumpulse-release.apk';
