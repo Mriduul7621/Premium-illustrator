@@ -237,3 +237,24 @@ test('service worker never caches the download channel', () => {
   const sw = readFileSync(path.join(root, 'public/sw.js'), 'utf8');
   assert.ok(sw.includes("url.pathname.startsWith('/downloads/')"));
 });
+
+test('APK prune wired into Android pipeline only, never web build', () => {
+  // Regression pin (2026-12-24): published APK in public/downloads
+  // was copied by vite into dist and bundled by cap sync into the
+  // next APK, ballooning 17.9MB -> 35.1MB -> 51.0MB. The prune
+  // must run in the Android workflow's steps (android:assets runs
+  // after build, before cap sync) and in android:sync, but never
+  // in `build` — Vercel serves /downloads/*.apk from its dist.
+  const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
+  assert.ok(pkg.scripts['android:assets'].includes('prune-dist-downloads'));
+  assert.ok(pkg.scripts['android:sync'].includes('prune-dist-downloads'));
+  assert.ok(!pkg.scripts.build.includes('prune-dist-downloads'));
+  const prune = readFileSync(
+    path.join(root, 'scripts/prune-dist-downloads.mjs'),
+    'utf8',
+  );
+  // Only dist copy, only .apk payloads; public/ + version.json kept.
+  assert.ok(prune.includes("path.join(root, 'dist', 'downloads')"));
+  assert.ok(prune.includes("endsWith('.apk')"));
+  assert.ok(!prune.includes("'public'"));
+});
