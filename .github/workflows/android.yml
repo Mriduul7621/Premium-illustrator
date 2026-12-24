@@ -1,0 +1,262 @@
+# PremiumPulse — Android release APK
+#
+# Manual dispatch ONLY: no APK is ever produced by accident. Each run
+# builds the signed release APK from the version in
+# android/app/build.gradle (versionCode/versionName), uploads it as a
+# workflow artifact, and (main only) publishes it into the repo at
+# public/downloads/premiumpulse-release.apk plus an updated
+# public/downloads/version.json — Vercel serves both, and the Hub's
+# download card + in-app update bottom bar read version.json
+# (src/lib/appDownload.ts / inAppUpdate.ts). This replaces the old
+# manual flow where Mahadi uploaded the APK to GitHub by hand.
+# Mirrors the Learning Hub pipeline (Mahadi, 2026-12-09).
+#
+# UPLOAD ROUTE — read before pushing: the Muse GitHub App CANNOT push
+# files under .github/workflows/ (deterministic 403, workflows:write
+# missing). This file reaches the repo when Mahadi uploads it via the
+# github.com web UI at path .github/workflows/android.yml, or after
+# he grants the App the Workflows permission. Do not attempt a
+# connector push of this file.
+#
+# What this pipeline deliberately does NOT do:
+# - No debug signing: every APK is signed by the one release keystore
+#   (alias "agent-hub", created 2026-12-06), restored from secrets.
+#   Phones refuse updates signed with any other key, so the signer is
+#   verified against the keystore before publishing. A missing
+#   keystore secret fails the run fast instead of producing an
+#   unsigned APK (android/app/build.gradle would otherwise build
+#   unsigned silently).
+# - No GitHub Releases for distribution: the repo is PRIVATE, so
+#   Releases assets need GitHub auth — field users have none. The APK
+#   is published into the repo itself (public/downloads/) instead,
+#   at the stable name the app already reads.
+# - No Gradle wrapper invocation: the pipeline uses
+#   gradle/actions/setup-gradle and invokes `gradle` (not ./gradlew),
+#   so the build never depends on the wrapper binary. (The wrapper
+#   file in the repo is 100644 — push-files drops the executable bit.)
+# - minVersion in version.json is NEVER touched by this workflow:
+#   raising it (forcing old installs to update) stays a deliberate
+#   human edit. The publish step preserves the existing value.
+#
+# Required repository secrets (names only — values live in GitHub
+# Secrets, never in this file): PP_KEYSTORE_B64,
+# PP_KEYSTORE_PASSWORD, PP_KEY_ALIAS, PP_KEY_PASSWORD.
+# See ANDROID_APK.md for how Mahadi creates them.
+
+name: Android release APK
+
+on:
+  workflow_dispatch:
+
+# contents:write — the publish step commits the APK into the repo
+# (public/downloads/); the default token may be read-only.
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle 8.14.3
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: 8.14.3
+
+      - name: Install Android SDK 35
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Read release version
+        id: version
+        run: |
+          CODE=$(grep -E '^[[:space:]]*versionCode[[:space:]]' android/app/build.gradle | head -1 | grep -oE '[0-9]+' | head -1)
+          NAME=$(grep -E '^[[:space:]]*versionName[[:space:]]' android/app/build.gradle | head -1 | grep -oE '"[^"]+"' | tr -d '"')
+          test -n "$CODE" && test -n "$NAME" || { echo "::error::versionCode/versionName not found in android/app/build.gradle"; exit 1; }
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "Release version: $NAME ($CODE)"
+
+      # The shell remote-loads the live Hub (capacitor.config.ts
+      # server.url), but cap sync still copies webDir (dist) into the
+      # APK as local fallback assets — dist is gitignored, so build it.
+      - name: Build web bundle
+        run: npm run build
+
+      # Launcher icons + splash are generated from
+      # public/premium-pulse-app-icon.png (binary PNGs are
+      # never committed).
+      - name: Generate launcher icons + splash
+        run: |
+          pip install --quiet pillow
+          npm run android:assets
+
+      - name: Sync Capacitor shell
+        run: npx cap sync android
+
+      - name: Restore release keystore from secrets
+        env:
+          KEYSTORE_B64: ${{ secrets.PP_KEYSTORE_B64 }}
+          PP_KEYSTORE_PASSWORD: ${{ secrets.PP_KEYSTORE_PASSWORD }}
+          PP_KEY_ALIAS: ${{ secrets.PP_KEY_ALIAS }}
+          PP_KEY_PASSWORD: ${{ secrets.PP_KEY_PASSWORD }}
+        run: |
+          # Fail fast: without the keystore, android/app/build.gradle
+          # silently builds an UNSIGNED release APK.
+          for v in KEYSTORE_B64 PP_KEYSTORE_PASSWORD PP_KEY_ALIAS PP_KEY_PASSWORD; do
+            if [ -z "${!v}" ]; then
+              echo "::error::$v secret is not set — cannot build a signed release APK"
+              exit 1
+            fi
+          done
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/premiumpulse-release.jks"
+          # Fail fast if the keystore is corrupt or alias/password wrong.
+          keytool -list -keystore "$RUNNER_TEMP/premiumpulse-release.jks" \
+            -storepass "$PP_KEYSTORE_PASSWORD" \
+            -alias "$PP_KEY_ALIAS" > /dev/null
+          # android/app/build.gradle reads signing from
+          # android/keystore.properties (gitignored locally; generated
+          # here on the runner only, never committed).
+          {
+            echo "storeFile=$RUNNER_TEMP/premiumpulse-release.jks"
+            echo "storePassword=$PP_KEYSTORE_PASSWORD"
+            echo "keyAlias=$PP_KEY_ALIAS"
+            echo "keyPassword=$PP_KEY_PASSWORD"
+          } > android/keystore.properties
+
+      - name: Build signed release APK
+        run: gradle -p android :app:assembleRelease --no-daemon
+
+      - name: Verify signature, signer and version
+        env:
+          PP_KEYSTORE_PASSWORD: ${{ secrets.PP_KEYSTORE_PASSWORD }}
+          PP_KEY_ALIAS: ${{ secrets.PP_KEY_ALIAS }}
+        run: |
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          test -f "$APK" || { echo "::error::APK not found at $APK"; exit 1; }
+          # 1. The APK signature must verify (unsigned APK fails here).
+          "$BUILD_TOOLS/apksigner" verify "$APK"
+          # 2. The signer must be the release keystore — never a debug
+          #    key. FORMAT TRAP: apksigner prints the digest lowercase
+          #    WITHOUT colons, keytool uppercase WITH colons — normalise
+          #    both sides before comparing.
+          APK_FP=$("$BUILD_TOOLS/apksigner" verify --print-certs "$APK" | grep -m1 'SHA-256' | awk '{print $NF}' | tr -d ':' | tr '[:lower:]' '[:upper:]')
+          KS_FP=$(keytool -list -v -keystore "$RUNNER_TEMP/premiumpulse-release.jks" \
+            -storepass "$PP_KEYSTORE_PASSWORD" -alias "$PP_KEY_ALIAS" \
+            | grep -m1 'SHA256:' | awk '{print $NF}' | tr -d ':' | tr '[:lower:]' '[:upper:]')
+          if [ -z "$APK_FP" ] || [ "$APK_FP" != "$KS_FP" ]; then
+            echo "::error::APK signer does not match the release keystore (APK=$APK_FP keystore=$KS_FP)"
+            exit 1
+          fi
+          echo "Signer fingerprint (SHA-256): $APK_FP"
+          # 3. Package + version must match the checked-in source.
+          BADGING=$("$BUILD_TOOLS/aapt2" dump badging "$APK" | head -1)
+          echo "$BADGING"
+          echo "$BADGING" | grep -q "package: name='com.shantalife.premiumpulse'" || { echo "::error::package name mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "versionCode='${{ steps.version.outputs.code }}'" || { echo "::error::versionCode mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "versionName='${{ steps.version.outputs.name }}'" || { echo "::error::versionName mismatch"; exit 1; }
+
+      - name: SHA-256 checksum
+        run: |
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          sha256sum "$APK" | awk '{print $1}' > "$APK.sha256"
+          echo "SHA-256: $(cat "$APK.sha256")"
+          {
+            echo "## PremiumPulse Android release"
+            echo ""
+            echo "- Version: ${{ steps.version.outputs.name }} (versionCode ${{ steps.version.outputs.code }})"
+            echo "- APK: premiumpulse-release.apk"
+            echo "- Size: $(stat -c%s "$APK") bytes"
+            echo "- SHA-256: \`$(cat "$APK.sha256")\`"
+            echo "- Signer: release keystore (verified — fingerprint matches PP_KEYSTORE_B64)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Artifact first: even if the publish commit below fails, the
+      # signed APK is downloadable from this run for 90 days.
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-hub-android-${{ steps.version.outputs.name }}-${{ steps.version.outputs.code }}
+          path: |
+            android/app/build/outputs/apk/release/app-release.apk
+            android/app/build/outputs/apk/release/app-release.apk.sha256
+          if-no-files-found: error
+          retention-days: 90
+
+      # Publish into the repo (main only): Vercel serves
+      # public/downloads/ at /downloads/, which the download card and
+      # in-app update bar read. minVersion is preserved exactly —
+      # raising it stays a deliberate human edit.
+      - name: Publish APK + version.json to repo
+        if: github.ref == 'refs/heads/main'
+        run: |
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          mkdir -p public/downloads
+          cp "$APK" public/downloads/premiumpulse-release.apk
+          VERSION="${{ steps.version.outputs.name }}" \
+          SHA256="$(cat "$APK.sha256")" \
+          SIZE="$(stat -c%s "$APK")" \
+          python3 - <<'EOF'
+          import json, os, datetime, sys
+          path = 'public/downloads/version.json'
+          try:
+              with open(path) as f:
+                  old = json.load(f)
+          except FileNotFoundError:
+              print('::error::public/downloads/version.json missing — refusing to invent minVersion')
+              sys.exit(1)
+          if 'minVersion' not in old:
+              print('::error::version.json has no minVersion — refusing to invent one')
+              sys.exit(1)
+          data = {
+              'apk': '/downloads/premiumpulse-release.apk',
+              'sha256': os.environ['SHA256'],
+              'sizeBytes': int(os.environ['SIZE']),
+              'updatedAt': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d'),
+              'version': os.environ['VERSION'],
+              'minVersion': old['minVersion'],
+          }
+          with open(path, 'w') as f:
+              json.dump(data, f, indent=2)
+              f.write('\n')
+          print(json.dumps(data, indent=2))
+          EOF
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # -f: *.apk is gitignored; only these two paths are staged,
+          # so keystore.properties / google-services.json can never
+          # ride along.
+          git add -f public/downloads/premiumpulse-release.apk public/downloads/version.json
+          if git diff --cached --quiet; then
+            echo "APK + version.json unchanged — nothing to publish."
+            exit 0
+          fi
+          git commit -m "Publish PremiumPulse Android ${{ steps.version.outputs.name }} (${{ steps.version.outputs.code }}) APK"
+          git push origin HEAD:main
+          echo "Published: public/downloads/premiumpulse-release.apk + version.json (minVersion preserved)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up signing material
+        if: always()
+        run: |
+          rm -f android/keystore.properties \
+                "$RUNNER_TEMP/premiumpulse-release.jks"
