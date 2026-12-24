@@ -1,8 +1,8 @@
 {
   "apk": "/downloads/premiumpulse-release.apk",
-  "minVersion": "0.1.1",
-  "sha256": "7c40709a975d07e13e05398d9cd6e4e4a5aa9e708504e85f807c07ce9282c104",
-  "sizeBytes": 35110279,
+  "sha256": "0c0bfcd750bda6723c117e620faabd860953f2498c7fd893c11e92950b8d145f",
+  "sizeBytes": 50955667,
   "updatedAt": "2026-12-24",
-  "version": "0.1.2"
+  "version": "0.1.2",
+  "minVersion": "0.1.1"
 }
