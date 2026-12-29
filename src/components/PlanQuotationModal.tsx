@@ -1239,8 +1239,8 @@ function SampleSection({ title, rows, totalLast }: { title: string; rows: string
           const total = totalLast && i === rows.length - 1;
           return (
             <div key={row[0]} className={`flex items-start justify-between gap-3 border-b border-[#e8e2d9] px-2 py-1.5 ${total ? 'bg-[#fdf1e7] font-extrabold' : ''}`}>
-              <span className="min-w-0 flex-1 text-sm text-[#475569]">{tkText(row[0])}</span>
-              <span className={`shrink-0 text-right text-sm font-bold tabular-nums ${total ? 'text-[#f37021]' : 'text-[#193b37]'}`}>{tkText(row[1] ?? '')}</span>
+              <span className="min-w-0 flex-1 break-words text-sm text-[#475569]">{tkText(row[0])}</span>
+              <span className={`min-w-0 max-w-[55%] break-words text-right text-sm font-bold tabular-nums ${total ? 'text-[#f37021]' : 'text-[#193b37]'}`}>{tkText(row[1] ?? '')}</span>
             </div>
           );
         })}

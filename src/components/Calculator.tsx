@@ -2236,7 +2236,10 @@ export default function Calculator() {
       const ciPremium = sdppData?.ciModePremium || 0;
       const totalModePremium = sdppData?.totalModePremium || (singleDeposit + hiPremium + ciPremium);
 
-      const totalTermPayable = totalModePremium * yearlyMultiplier * input.term;
+      // Engine total: rider premiums (CI + hospital) run only for the rider
+      // term (min of term, 15 years, years to age 60), not the full term —
+      // multiplying the mode premium by the full term overstates the total.
+      const totalTermPayable = sdppData?.totalPremiumPaid || (totalModePremium * yearlyMultiplier * input.term);
       const annualDeposit = singleDeposit * yearlyMultiplier;
       const taxRebateAmt = Math.round(annualDeposit * 0.10);
       const dailyHospitalVal = input.dailyHospitalCoverage || 1000;
