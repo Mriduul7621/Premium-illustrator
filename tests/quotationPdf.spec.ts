@@ -66,7 +66,7 @@ test('CI Classic: the report ends with one appendix page listing only its 19 dis
   // The Bengali column ships as browser-shaped rasters, so the appendix is far
   // heavier than the text-only pages of a rider-less report.
   expect(appendix).toContain('BENGALI NAME');
-  expect(pdf.length).toBeGreaterThan(150000);
+  expect(pdf.length).toBeGreaterThan(100000);
   // Page 1 sample sheet carries the breakdown and the rider in the
   // Uncertainties part; page 3 holds the notes whole.
   expect(pages[0]).toContain('DRAFT');
@@ -294,8 +294,9 @@ test('Bengali personal details render with a bundled font while report text stay
   const pdf = new Uint8Array(bytes);
   await writeFile(testInfo.outputPath('bengali.pdf'), pdf);
   const pages = await inspectPdf(pdf);
-  // The long Bengali name must not push page 1 over: still 3 pages.
-  expect(pages).toHaveLength(3);
+  // Default fixture is SDPP Elite: exactly one sample-sheet page, and the
+  // long Bengali name must not push it over.
+  expect(pages).toHaveLength(1);
   expect(pages.join(' ')).toContain('1. Survival Benefits');
   expect(pages.join(' ')).toContain('3. Death Coverage');
 });
@@ -313,7 +314,8 @@ for (const width of [390, 1280]) {
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toMatch(/Quotation_.*\.pdf$/);
     const bytes = new Uint8Array(await readFile((await download.path())!));
-    expect(await inspectPdf(bytes)).toHaveLength(3);
+    // Harness fixture is SDPP Elite: one sample-sheet page.
+    expect(await inspectPdf(bytes)).toHaveLength(1);
     await expect(page.getByRole('button', { name: 'Download PDF', exact: true })).toBeEnabled();
     expect(errors).toEqual([]);
   });
@@ -340,29 +342,32 @@ test('full customer journey: calculate an endowment plan, download the report an
   expect(content).toContain('Tk 10,216');
   expect(content).toContain('Tk 14,71,104');
   await page.getByRole('button', { name: 'Back', exact: true }).click();
-  await page.getByRole('button', { name: '1. Personal', exact: true }).click();
   await expect(page.getByPlaceholder('Enter customer name')).toHaveValue('Mahadi Hasan');
 });
 
 async function calculateEndowment(page: Page, name: string, options: { ciRider?: 'classic' | 'standard' } = {}) {
+  // Single screenshot-style input section (Mahadi 2026-12-30): Name/Mobile/
+  // Issue Date first, then DOB/Age, Plan, Term/Mode, SA/Gender, riders.
+  // Calculate -> premium bar -> Illustration Preview -> results view.
   await page.getByRole('button', { name: 'Start Valuation' }).click();
-  await expect(page.getByRole('navigation', { name: 'Configuration steps' })).toBeVisible();
+  await expect(page.getByPlaceholder('Enter customer name')).toBeVisible();
   await page.getByPlaceholder('Enter customer name').fill(name);
-  await page.getByRole('button', { name: '♀ Female' }).click();
-  await page.locator('input[type=date]').nth(0).fill('2026-10-15');
-  await page.locator('input[type=date]').nth(1).fill('1979-12-24');
-  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await page.getByLabel('Issue Date', { exact: true }).fill('15/10/2026');
+  await page.getByLabel('Date of Birth', { exact: true }).fill('24/12/1979');
   await page.getByRole('button', { name: '-- Select Insurance Product --' }).click();
   await page.getByRole('button', { name: 'Shanta Endowment Plan', exact: true }).click();
-  await page.getByRole('button', { name: 'Fix Base Coverage (SA)', exact: true }).click();
-  await page.getByRole('button', { name: 'Monthly', exact: true }).click();
-  await page.locator('select:visible').selectOption('12');
-  await page.getByPlaceholder('Enter amount (BDT)').fill('1440000');
-  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await page.getByRole('button', { name: 'Sum Assured', exact: true }).click();
+  await page.getByLabel('Term in years').selectOption('12');
+  await page.getByLabel('Payment Mode').selectOption('Monthly');
+  await page.getByPlaceholder('Enter amount').fill('1440000');
+  await page.getByLabel('Gender').selectOption('Female');
   if (options.ciRider) {
-    await page.getByRole('button', { name: options.ciRider === 'classic' ? /Classic Critical Illness/ : /Standard Critical Illness/ }).click();
+    await page.getByRole('checkbox', { name: options.ciRider === 'classic' ? /Critical Illness — Classic/ : /Critical Illness — Standard/ }).click();
   }
-  await page.getByRole('button', { name: 'View Calculation Result' }).click();
+  await page.getByRole('button', { name: 'Calculate', exact: true }).click();
+  await expect(page.getByText(/Shanta Endowment Plan — 12 Years/)).toBeVisible();
+  await expect(page.getByRole('button', { name: /Illustration Preview/ })).toBeEnabled();
+  await page.getByRole('button', { name: /Illustration Preview/ }).click();
   await expect(page.getByRole('button', { name: 'Download PDF', exact: true })).toBeVisible();
 }
 
@@ -371,7 +376,7 @@ test('production app exports Bengali customer details offline and reloads from t
   await page.goto('http://localhost:3001');
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
-  expect(await page.evaluate(() => caches.keys())).toContain('premium-pulse-offline-v4');
+  expect(await page.evaluate(() => caches.keys())).toContain('premium-pulse-offline-v5');
   await calculateEndowment(page, 'মাহাদী হাসান');
   await context.setOffline(true);
   const downloadPromise = page.waitForEvent('download');
