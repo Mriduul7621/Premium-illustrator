@@ -89,3 +89,22 @@ test('coverage and eligibility helpers mirror the pricing rules', () => {
   assert.equal(Math.round(CI_MINOR_BENEFIT_SHARE * 100), 30);
   assert.equal(Math.round(CI_MAJOR_BENEFIT_SHARE_AFTER_MINOR * 100), 70);
 });
+
+import { SDPP_CI_DISEASES } from '../src/data/ciDiseases';
+import { readFileSync } from 'node:fs';
+
+test('SDPP Elite CI list is the standalone 15 diseases', () => {
+  assert.equal(SDPP_CI_DISEASES.length, 15);
+  assert.equal(SDPP_CI_DISEASES[0].english, 'Kidney Failure');
+  assert.equal(SDPP_CI_DISEASES[14].english, 'Motor Neuron Disease');
+});
+
+test('View Diseases link present wherever CI coverage shows', () => {
+  const modal = readFileSync('src/components/PlanQuotationModal.tsx', 'utf8');
+  const calc = readFileSync('src/components/Calculator.tsx', 'utf8');
+  // SDPP Benefit Summary row + combo Policy 1/2 rows
+  assert.ok(modal.includes("onViewDiseases('sdpp')"), 'SDPP/combo disease link');
+  assert.ok((modal.match(/View Diseases/g) || []).length >= 3, 'modal links');
+  // input Elite banner + results SDPP rows
+  assert.ok((calc.match(/setCiInfoView\('sdpp'\)/g) || []).length >= 3, 'calculator SDPP links');
+});

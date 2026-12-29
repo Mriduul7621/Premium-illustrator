@@ -21,7 +21,7 @@ interface PlanQuotationModalProps {
   onClose: () => void;
   embedded?: boolean;
   showProjection?: boolean;
-  onViewDiseases?: (type: 'classic' | 'standard') => void;
+  onViewDiseases?: (type: 'classic' | 'standard' | 'sdpp') => void;
   onViewPremiumBreakdown?: () => void;
   onViewModeComparison?: () => void;
   input: CalculationInput;
@@ -273,7 +273,7 @@ export default function PlanQuotationModal({
           {/* SDPP: clean one-page sample sheet (Mahadi 2026-12-30) */}
           {isSDPP && !isComboEnabled && sdppData && (
             <div data-quotation-content="true" data-page="1" className="mx-auto w-full max-w-[800px] space-y-4">
-              <SdppAppView input={input} sdppData={sdppData} onViewModeComparison={onViewModeComparison} />
+              <SdppAppView input={input} sdppData={sdppData} onViewModeComparison={onViewModeComparison} onViewDiseases={onViewDiseases} />
               {sampleModel.notes.length > 0 && (
                 <div className="rounded-xl border border-[#e8d9c8] bg-white p-4 space-y-1.5">
                   <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#193b37]">Important information &amp; next steps</h3>
@@ -734,13 +734,13 @@ export default function PlanQuotationModal({
                           CRITICAL ILLNESS COVERAGE BREAKDOWN
                         </div>
                         <div className="flex justify-between items-center text-[#3d4f4a]">
-                          <span>Policy 1 ({selectedProduct?.productName || 'Primary Plan'} Rider):</span>
+                          <span>Policy 1 ({selectedProduct?.productName || 'Primary Plan'} Rider):{hasPrimaryCI && onViewDiseases && <button type="button" onClick={() => onViewDiseases(input.hasCIClassic ? 'classic' : 'standard')} className="ml-2 text-[11px] font-extrabold text-brand-primary underline underline-offset-2 print:hidden">View Diseases →</button>}</span>
                           <span className="font-mono font-bold text-[#193b37]">
                             {hasPrimaryCI ? formatCurrency(primaryCiVal) : 'Not Selected (৳0)'}
                           </span>
                         </div>
                         <div className="flex justify-between items-center text-[#3d4f4a]">
-                          <span>Policy 2 (Shanta SDPP - {comboSdppPlan} Plan):</span>
+                          <span>Policy 2 (Shanta SDPP - {comboSdppPlan} Plan):{isComboSdppElite && onViewDiseases && <button type="button" onClick={() => onViewDiseases('sdpp')} className="ml-2 text-[11px] font-extrabold text-brand-primary underline underline-offset-2 print:hidden">View Diseases →</button>}</span>
                           <span className="font-mono font-bold text-[#193b37]">
                             {isComboSdppElite ? `${formatCurrency(sdppCiVal)} (In-built 50% SA)` : 'No Coverage (৳0)'}
                           </span>
@@ -1321,19 +1321,19 @@ function SampleSheet({ model }: { model: QuotationModel }) {
 // Premium Paid, Benefit Summary, Payment Mode Comparison last. Compact,
 // app-native colours (olive/orange/cream/deep green), DRAFT watermark,
 // figures from PremiumPulse engine (parity verified), PDF unchanged.
-function SdppAppView({ input, sdppData, onViewModeComparison }: { input: CalculationInput; sdppData: SDPPResult; onViewModeComparison?: () => void }) {
+function SdppAppView({ input, sdppData, onViewModeComparison, onViewDiseases }: { input: CalculationInput; sdppData: SDPPResult; onViewModeComparison?: () => void; onViewDiseases?: (type: 'classic' | 'standard' | 'sdpp') => void }) {
   const [showProjection, setShowProjection] = useState(false);
   const isElite = (sdppData.ciCoverage || 0) > 0 || (sdppData.hospitalCoverage || 0) > 0;
   const modeLabel = input.paymentMethod === 'Monthly' ? 'Monthly' : input.paymentMethod === 'Quarterly' ? 'Quarterly' : input.paymentMethod === 'Half-yearly' ? 'Half-Yearly' : input.paymentMethod === 'Yearly' ? 'Yearly' : input.paymentMethod;
   const coverage = typeof sdppData.deathBenefit === 'number' ? formatCurrency(sdppData.deathBenefit) : String(sdppData.deathBenefit);
-  const rows: { label: string; value: string; icon: React.ReactNode; tone?: string; sub?: string }[] = [];
+  const rows: { label: string; value: string; icon: React.ReactNode; tone?: string; sub?: string; diseases?: boolean }[] = [];
   if (typeof sdppData.sumAssured === 'number' && sdppData.sumAssured > 0)
     rows.push({ label: 'Sum Assured', value: formatCurrency(sdppData.sumAssured), icon: <Shield className="w-4 h-4 text-[#9a8f1d]" /> });
   rows.push({ label: 'Death Coverage', value: coverage, icon: <Heart className="w-4 h-4 text-[#f37021]" /> });
   rows.push({ label: 'Accidental Coverage (Death & Disability)', sub: '* In addition with Death Coverage', value: formatCurrency(sdppData.accidentalBenefit), icon: <Activity className="w-4 h-4 text-[#f37021]" /> });
   rows.push({ label: 'Tax Rebate (10%)', value: `Up to ${formatCurrency(Math.min(Math.round(sdppData.annualPremium * 0.10), 750000))} / year`, icon: <BadgePercent className="w-4 h-4 text-[#1e4634]" />, tone: 'bg-[#eef3d8] border-[#dfe6bd]' });
   if (isElite && sdppData.ciCoverage > 0)
-    rows.push({ label: 'Critical Illness Coverage', value: `Up to ${formatCurrency(sdppData.ciCoverage)}`, icon: <Activity className="w-4 h-4 text-[#9a8f1d]" />, tone: 'bg-[#fff6ee] border-[#fdeee3]' });
+    rows.push({ label: 'Critical Illness Coverage', value: `Up to ${formatCurrency(sdppData.ciCoverage)}`, icon: <Activity className="w-4 h-4 text-[#9a8f1d]" />, tone: 'bg-[#fff6ee] border-[#fdeee3]', diseases: true });
   if (isElite && sdppData.hospitalCoverage > 0)
     rows.push({ label: 'Yearly Hospital Coverage', value: formatCurrency(sdppData.hospitalCoverage), icon: <Activity className="w-4 h-4 text-[#9a8f1d]" />, tone: 'bg-[#fff6ee] border-[#fdeee3]' });
   return (
@@ -1387,7 +1387,7 @@ function SdppAppView({ input, sdppData, onViewModeComparison }: { input: Calcula
               <div key={r.label} className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 ${r.tone || 'bg-[#f3f5f7] border-[#eef1f3]'}`}>
                 <div className="flex min-w-0 items-center gap-2.5">
                   <div className="shrink-0 rounded-lg border border-[#eef1f3] bg-white p-1.5 shadow-sm">{r.icon}</div>
-                  <div className="min-w-0"><span className="break-words text-xs font-bold uppercase tracking-tight text-[#475569] sm:text-[13px]">{r.label}</span>{r.sub && <span className="block text-[10px] font-medium italic text-[#7a8694]">{r.sub}</span>}</div>
+                  <div className="min-w-0"><span className="break-words text-xs font-bold uppercase tracking-tight text-[#475569] sm:text-[13px]">{r.label}</span>{r.sub && <span className="block text-[10px] font-medium italic text-[#7a8694]">{r.sub}</span>}{r.diseases && onViewDiseases && <button type="button" onClick={() => onViewDiseases('sdpp')} className="block text-[11px] font-extrabold text-[#9a8f1d] underline underline-offset-2 print:hidden" aria-label="View covered critical illness diseases">View Diseases →</button>}</div>
                 </div>
                 <span className="min-w-0 max-w-[55%] break-words text-right text-[13px] font-black tabular-nums text-[#1c2b3a]">{r.value}</span>
               </div>

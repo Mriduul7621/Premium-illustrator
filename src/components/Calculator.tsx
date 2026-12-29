@@ -211,7 +211,7 @@ export default function Calculator() {
   const premiumCardRef = useRef<HTMLDivElement>(null);
   const [previewSection, setPreviewSection] = useState<'quotation' | 'term' | 'policy' | 'liquidity'>('quotation');
   const [liquidityDetails, setLiquidityDetails] = useState(false);
-  const [ciInfoView, setCiInfoView] = useState<'classic' | 'standard' | null>(null);
+  const [ciInfoView, setCiInfoView] = useState<'classic' | 'standard' | 'sdpp' | null>(null);
   const [premiumBreakdownOpen, setPremiumBreakdownOpen] = useState(false);
   const [modeComparisonOpen, setModeComparisonOpen] = useState(false);
   const [isExportingSection, setIsExportingSection] = useState(false);
@@ -1175,7 +1175,7 @@ export default function Calculator() {
                       </div>
                     </div>
                     <div className="flex items-center justify-between gap-3 rounded-[14px] border-[1.5px] border-[#f37021]/40 bg-[#fff6ee] px-4 py-3">
-                      <span className="text-[13px] font-bold">Active Critical Illness Rider (15 Diseases) — included in Elite Plan</span>
+                      <span className="text-[13px] font-bold">Active Critical Illness Rider (15 Diseases) — included in Elite Plan</span><button type="button" onClick={()=>setCiInfoView('sdpp')} className="shrink-0 text-[12px] font-extrabold text-brand-primary underline underline-offset-4 hover:opacity-75" aria-label="View covered critical illness diseases">View Diseases →</button>
                     </div>
                   </div>
                 );
@@ -2399,7 +2399,7 @@ export default function Calculator() {
                   <span className="text-xl font-black text-amber-600 font-mono">
                     {formatCurrency(sdppData?.ciCoverage || 0)}
                   </span>
-                  <span className="text-[11px] text-slate-500 block font-medium">SDPP {input.sdppPlan} Plan 15 Diseases CI Rider Benefit</span>
+                  <span className="text-[11px] text-slate-500 block font-medium">SDPP {input.sdppPlan} Plan 15 Diseases CI Rider Benefit</span><button type="button" onClick={()=>setCiInfoView('sdpp')} className="text-[12px] font-extrabold text-brand-primary underline underline-offset-4 hover:opacity-75" aria-label="View covered critical illness diseases">View Diseases →</button>
                 </div>
               )}
 
@@ -2723,7 +2723,7 @@ export default function Calculator() {
                           )}
                           {isSDPP && (sdppData?.ciCoverage || 0) > 0 && (
                             <li className="flex flex-col gap-0 border-b border-brand-primary/10 pb-2 md:pb-4 last:border-0 last:pb-0">
-                               <span className="text-[11px] md:text-[12px] text-brand-gold font-black uppercase tracking-widest">SDPP Critical Illness Coverage</span>
+                               <span className="text-[11px] md:text-[12px] text-brand-gold font-black uppercase tracking-widest">SDPP Critical Illness Coverage</span><button type="button" onClick={()=>setCiInfoView('sdpp')} className="self-start mt-1 text-[12px] md:text-sm font-extrabold text-brand-primary underline underline-offset-4 hover:opacity-75" aria-label="View covered critical illness diseases">View Diseases →</button>
                                <span className="text-[14px] md:text-xl font-black text-brand-gold">{formatCurrency(sdppData?.ciCoverage || 0)}</span>
                                <span className="text-[11px] md:text-[12px] text-brand-gold/70 font-bold uppercase mt-0.5">SDPP Plan Coverage</span>
                             </li>
@@ -2920,7 +2920,7 @@ export default function Calculator() {
         )}
       </AnimatePresence>}
 
-      <CriticalIllnessDialog view={ciInfoView} onClose={() => setCiInfoView(null)} input={input} onDownload={downloadSection} />
+      <CriticalIllnessDialog view={ciInfoView} onClose={() => setCiInfoView(null)} input={input} onDownload={downloadSection} coverageAmount={ciInfoView === 'sdpp' ? (sdppData?.ciCoverage || sdppComboData?.ciCoverage || 0) : undefined} />
 
       <PremiumBreakdownModal isOpen={premiumBreakdownOpen} onClose={() => setPremiumBreakdownOpen(false)} input={input} selectedProduct={selectedProduct} />
 
