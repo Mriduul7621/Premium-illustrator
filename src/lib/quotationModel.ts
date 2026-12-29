@@ -50,6 +50,25 @@ export interface QuoteCriticalIllness {
   type: 'classic' | 'standard';
   coverage: number;
 }
+/** SDPP one-page sheet detail (Mahadi 2026-12-30): the engine figures
+ * the clean sample sheet prints (estimated-maturity hero range etc.). */
+export interface QuoteSdppDetail {
+  plan: string;
+  age: number;
+  lowerRate: number;
+  higherRate: number;
+  maturityLower: number;
+  maturityHigher: number;
+  sumAssured: string | number;
+  deathBenefit: string | number;
+  accidentalBenefit: number;
+  ciCoverage: number;
+  hospitalCoverage: number;
+  taxRebate: number;
+  customMaturity?: number;
+  customRate?: number;
+  annualPremium: number;
+}
 export interface QuotePolicy {
   title: string;
   mode: PlanFrequency;
@@ -65,6 +84,8 @@ export interface QuotePolicy {
   summary: QuoteTable[];
   schedules: QuoteTable[];
   criticalIllness?: QuoteCriticalIllness;
+  /** SDPP only: one-page sheet detail. */
+  sdpp?: QuoteSdppDetail;
 }
 export interface CiConditionEntry {
   index: number;
@@ -167,7 +188,7 @@ function sdppPolicy(input: CalculationInput, data: SDPPResult, plan: string, mod
   // death cover (natural + accidental) for the nominee.
   const sdppRebate = taxRebateAmount(data.annualPremium, { isDeposit: true });
   const sdppSurvivalRows = maturityRows.map(row => [...row]);
-  if (sdppRebate > 0) sdppSurvivalRows.push(['Tax rebate (10% of yearly deposit)', `Up to ${quoteMoney(sdppRebate)} / year`]);
+  if (sdppRebate > 0) sdppSurvivalRows.push(['Tax rebate (10% of Tax year paid premium)', `Up to ${quoteMoney(sdppRebate)} / year`]);
   sdppSurvivalRows.push([HOSPITAL_LABEL, HOSPITAL_VALUE]);
   const sdppUncertaintyRows: string[][] = [];
   if (data.ciCoverage > 0) sdppUncertaintyRows.push(['Critical illness coverage', `Up to ${quoteMoney(data.ciCoverage)}`]);
@@ -181,6 +202,17 @@ function sdppPolicy(input: CalculationInput, data: SDPPResult, plan: string, mod
     ? `${quoteMoney(data.accidentalBenefit)} + death benefit`
     : quoteMoney(data.accidentalBenefit + (typeof data.deathBenefit === 'number' ? data.deathBenefit : 0))]);
   return {
+    sdpp: {
+      plan, age: data.age,
+      lowerRate: rates.lower, higherRate: rates.higher,
+      maturityLower: data.maturity7, maturityHigher: data.maturity9,
+      sumAssured: data.sumAssured, deathBenefit: data.deathBenefit,
+      accidentalBenefit: data.accidentalBenefit,
+      ciCoverage: data.ciCoverage, hospitalCoverage: data.hospitalCoverage,
+      taxRebate: sdppRebate,
+      customMaturity: data.customMaturity, customRate: input.customInterestRate,
+      annualPremium: data.annualPremium,
+    },
     title: `Shanta Depositor's Protection Plan - ${plan}`, mode,
     premium: data.totalModePremium, totalPaid: data.totalPremiumPaid,
     coverage, isSDPP: true,
@@ -298,12 +330,18 @@ export function buildQuotationModel(options: QuotationOptions): QuotationModel {
       benefits.push(['Monthly education stipend on covered parental death', quoteMoney(input.sumAssured * stipend)], ['Waiver of premium', 'Subject to covered event and policy terms']);
     }
     let maturity = [['At maturity', quoteMoney(product.maturityValue ?? input.sumAssured)]];
+    // Stage rows name both the policy year and its calendar year
+    // (Mahadi 2026-12-30), e.g. "At year 5 (2031) — 25%". The calendar
+    // year counts from the issue/purchase year, matching stagePayouts.
+    const parsedIssueYear = Number((input.issueDate || input.purchaseDate || '').slice(0, 4));
+    const issueYear = parsedIssueYear >= 1900 && parsedIssueYear <= 2200 ? parsedIssueYear : new Date().getFullYear();
+    const stageLabel = (policyYear: number, percent: number) => `At year ${policyYear} (${issueYear + policyYear}) — ${percent}%`;
     if (product.productId === 's3pp') maturity = [
-      [`At year ${Math.round(input.term / 3)} (25%)`, quoteMoney(input.sumAssured * 0.25)],
-      [`At year ${Math.round(input.term * 2 / 3)} (25%)`, quoteMoney(input.sumAssured * 0.25)],
-      [`At maturity, year ${input.term} (50%)`, quoteMoney(input.sumAssured * 0.5)],
+      [stageLabel(Math.round(input.term / 3), 25), quoteMoney(input.sumAssured * 0.25)],
+      [stageLabel(Math.round(input.term * 2 / 3), 25), quoteMoney(input.sumAssured * 0.25)],
+      [`At maturity, year ${input.term} (${issueYear + input.term}) — 50%`, quoteMoney(input.sumAssured * 0.5)],
     ];
-    if (product.productId === 's4pp') maturity = [1, 2, 3].map(part => [`At year ${Math.round(input.term * part / 4)} (15%)`, quoteMoney(input.sumAssured * 0.15)]).concat([[`At maturity, year ${input.term} (55%)`, quoteMoney(input.sumAssured * 0.55)]]);
+    if (product.productId === 's4pp') maturity = [1, 2, 3].map(part => [stageLabel(Math.round(input.term * part / 4), 15), quoteMoney(input.sumAssured * 0.15)]).concat([[`At maturity, year ${input.term} (${issueYear + input.term}) — 55%`, quoteMoney(input.sumAssured * 0.55)]]);
     // Benefits in the three parts the preview shows, with the same figures as
     // the summary tables: maturity/stages + rebate + hospital perk while
     // alive, CI / accidental medical / disability if illness or an accident
@@ -312,7 +350,7 @@ export function buildQuotationModel(options: QuotationOptions): QuotationModel {
     const yearlyForRebate = mode === 'Single' ? product.totalPremium['Single'] : product.totalPremium['Yearly'];
     const rebate = taxRebateAmount(yearlyForRebate, { isDeposit: false, sumAssured: input.sumAssured });
     const survivalRows = maturity.map(row => [...row]);
-    if (rebate > 0) survivalRows.push(['Tax rebate (10% of yearly premium)', `Up to ${quoteMoney(rebate)} / year`]);
+    if (rebate > 0) survivalRows.push(['Tax rebate (10% of Tax year paid premium)', `Up to ${quoteMoney(rebate)} / year`]);
     survivalRows.push([HOSPITAL_LABEL, HOSPITAL_VALUE]);
     const uncertaintyRows: string[][] = [];
     const ciCover = hasCi && input.sumAssured >= 200000

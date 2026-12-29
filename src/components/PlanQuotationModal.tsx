@@ -9,6 +9,7 @@ import { cn, formatCurrency } from '../lib/utils';
 import { computeComboFigures } from '../lib/comboQuotation';
 import { CalculationInput, CalculationResult, SDPPResult, ProjectionRow } from '../data/types';
 import { createQuotationPdf, quotationFilename } from '../lib/quotationPdf';
+import { buildQuotationModel, type QuotationModel } from '../lib/quotationModel';
 import ShareIllustrationSheet from './ShareIllustrationSheet';
 import { Share2 } from 'lucide-react';
 import { formatDateDMY } from '../lib/dateFormat';
@@ -145,21 +146,11 @@ export default function PlanQuotationModal({
 
   // SDPP Breakdown Calculations
   const paymentModeMultiplier = input.paymentMethod === 'Yearly' ? 1 : input.paymentMethod === 'Half-yearly' ? 2 : input.paymentMethod === 'Quarterly' ? 4 : 12;
-  const riderMonthsInMode = 12 / paymentModeMultiplier;
 
   const basicDepositPeriodic = sdppData?.annualPremium 
     ? Math.round(sdppData.annualPremium / paymentModeMultiplier) 
     : (input.targetPremium || 5000);
   const basicDepositAnnual = basicDepositPeriodic * paymentModeMultiplier;
-  const basicDepositTotalTerm = basicDepositAnnual * input.term;
-
-  const hiPeriodic = sdppData?.hiModePremium || Math.round((sdppData?.hiMonthlyPremium || 0) * riderMonthsInMode);
-  const hiAnnual = (sdppData?.hiMonthlyPremium || 0) * 12;
-  const hiTotalTerm = hiAnnual * input.term;
-
-  const ciPeriodic = sdppData?.ciModePremium || Math.round((sdppData?.ciMonthlyPremium || 0) * riderMonthsInMode);
-  const ciAnnual = (sdppData?.ciMonthlyPremium || 0) * 12;
-  const ciTotalTerm = ciAnnual * input.term;
 
   // Combo figures come from the shared combo quotation lib — the same
   // figures and section order the downloaded PDF renders, so preview and
@@ -232,6 +223,19 @@ export default function PlanQuotationModal({
     }
   };
 
+  // Sample-sheet illustration model (Mahadi 2026-12-30): the preview
+  // sheet and the PDF sheet render the same quotation model figures.
+  const sampleModel: QuotationModel | null = (() => {
+    if (isComboEnabled || !selectedProduct) return null;
+    try {
+      return buildQuotationModel({
+        input, selectedProduct, sdppData, isComboEnabled: false,
+        sdppComboData, comboSdppPlan, comboSdppPaymentMethod,
+        comboSdppDeposit, comboSdppCustomRate, projectionData,
+      });
+    } catch { return null; }
+  })();
+
   const handlePrint = () => {
     window.print();
   };
@@ -268,22 +272,41 @@ export default function PlanQuotationModal({
         {/* Document Scroll Area */}
         <div ref={documentAreaRef} className={cn("overflow-auto p-3 sm:p-6 space-y-8 print:p-0 print:overflow-visible text-slate-800 font-sans", embedded && "w-full", isComboEnabled ? "bg-[#f7f2e9] text-[#193b37]" : isSDPP ? "bg-slate-100" : "bg-[#f7f8ef]")} id={embedded ? "quotation-document-inline" : "quotation-document"} onTouchStart={handleTouchStart} onTouchMove={handleTouchMove} onTouchEnd={handleTouchEnd} onTouchCancel={handleTouchEnd} style={{ touchAction: "pan-x pan-y" }}>
           
-          {/* Combo & SDPP keep the existing paper-sheet layout */}
-          {(isComboEnabled || isSDPP) && (
+          {/* SDPP: clean one-page sample sheet (Mahadi 2026-12-30) */}
+          {isSDPP && !isComboEnabled && sampleModel && (
+            <div data-quotation-content="true" data-page="1" className="mx-auto w-full max-w-[800px] space-y-4">
+              <SampleSheet model={sampleModel} />
+              {sampleModel.notes.length > 0 && (
+                <div className="rounded-xl border border-[#e8d9c8] bg-white p-4 space-y-1.5">
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#193b37]">Important information &amp; next steps</h3>
+                  <ul className="list-inside list-disc space-y-1 text-xs leading-relaxed text-[#64736f]">
+                    {sampleModel.notes.map((n) => (<li key={n}>{n}</li>))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Combo keeps its paper-sheet layout, in sample-sheet colours */}
+          {isComboEnabled && (
           <div 
             ref={page1Ref}
             data-quotation-content="true"
             data-page="1"
-            className="bg-white space-y-6 print:border-none print:shadow-none" style={{ zoom: fitZoom * documentZoom, width: 800, minWidth: 800, minHeight: 1131, boxSizing: 'border-box', padding: '24px 28px', margin: '0 auto', borderRadius: 0, border: 'none', boxShadow: isComboEnabled ? '0 8px 28px rgba(25, 59, 55, 0.12)' : '0 8px 28px rgba(15, 23, 42, 0.10)' }}
+            className="relative overflow-hidden bg-white space-y-6 print:border-none print:shadow-none" style={{ zoom: fitZoom * documentZoom, width: 800, minWidth: 800, minHeight: 1131, boxSizing: 'border-box', padding: '24px 28px', margin: '0 auto', borderRadius: 0, border: 'none', boxShadow: isComboEnabled ? '0 8px 28px rgba(25, 59, 55, 0.12)' : '0 8px 28px rgba(15, 23, 42, 0.10)' }}
           >
-            
-            {/* Header / Letterhead */}
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b-2 border-brand-primary/20 pb-6">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <img src="/shanta-life-logo.png" alt="Shanta Life" className="w-36 h-auto object-contain flex-shrink-0" />
-                  
-                </div>
+            {/* DRAFT watermark (Mahadi 2026-12-30), behind the sheet content */}
+            <div aria-hidden className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-around overflow-hidden select-none">
+              {[0, 1, 2].map(i => (
+                <span key={i} className="-rotate-[32deg] text-[132px] font-extrabold leading-none tracking-widest text-[#978c21]/10 sm:text-[184px]">DRAFT</span>
+              ))}
+            </div>
+
+            {/* Header / Letterhead — sample-sheet colours, no logo */}
+            <div className="relative flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 rounded-xl border border-[#e8d9c8] border-b-4 border-b-[#978c21] bg-[#fdf1e7] px-4 py-3">
+              <div className="min-w-0">
+                <p className="text-xl font-extrabold leading-tight text-[#17233b] sm:text-2xl">Illustration</p>
+                <p className="mt-0.5 text-[10px] font-extrabold uppercase tracking-widest text-[#978c21]">Combo Package</p>
               </div>
 
               <div className="text-left sm:text-right space-y-1">
@@ -297,7 +320,7 @@ export default function PlanQuotationModal({
             </div>
 
             {/* Document Title Banner */}
-            <div className={cn("bg-slate-900 text-white p-4 rounded-xl flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left", isComboEnabled && "bg-[#193b37]")}>
+            <div className={cn("bg-slate-900 text-white p-4 rounded-xl flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left", isComboEnabled && "bg-[#17453a]")}>
               <div>
                 <p className="text-[10px] font-black text-brand-primary uppercase tracking-[0.2em]">
                   Proposal Quotation Statement
@@ -318,7 +341,7 @@ export default function PlanQuotationModal({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               
               {/* Proposer Info */}
-              <div className={cn("bg-slate-50 border border-slate-200 rounded-xl p-5 space-y-3", isComboEnabled && "bg-[#faf7ee] border-[#e7dfc9]")}>
+              <div className={cn("bg-slate-50 border border-slate-200 rounded-xl p-5 space-y-3", isComboEnabled && "bg-white border-[#e8d9c8]")}>
                 <h4 className={cn("text-xs font-black uppercase tracking-wider text-brand-primary border-b border-slate-200 pb-2 flex items-center gap-2", isComboEnabled && "border-[#e7dfc9]")}>
                   <User className="w-4 h-4 text-brand-primary" /> Client Profile Details
                 </h4>
@@ -349,7 +372,7 @@ export default function PlanQuotationModal({
               </div>
 
               {/* Policy Settings Info */}
-              <div className={cn("bg-slate-50 border border-slate-200 rounded-xl p-5 space-y-3", isComboEnabled && "bg-[#faf7ee] border-[#e7dfc9]")}>
+              <div className={cn("bg-slate-50 border border-slate-200 rounded-xl p-5 space-y-3", isComboEnabled && "bg-white border-[#e8d9c8]")}>
                 <h4 className={cn("text-xs font-black uppercase tracking-wider text-brand-primary border-b border-slate-200 pb-2 flex items-center gap-2", isComboEnabled && "border-[#e7dfc9]")}>
                   <Shield className="w-4 h-4 text-brand-primary" /> Policy Parameters
                 </h4>
@@ -375,12 +398,12 @@ export default function PlanQuotationModal({
 
             </div>
 
-            {/* Conditional Rendering: Combo Illustration Layout vs Standard Single Policy Layout */}
-            {isComboEnabled ? (
+            {/* Combo Illustration Layout (unchanged structure, sample colours) */}
+            {isComboEnabled && (
               <div className="space-y-6">
                 
                 {/* 1. Combined Premium / Deposit Banner */}
-                <div className="bg-[#193b37] rounded-2xl p-5 sm:p-6 text-white space-y-4 shadow-md border border-[#24504a]">
+                <div className="bg-[#17453a] rounded-2xl p-5 sm:p-6 text-white space-y-4 shadow-md border border-[#1e5546]">
                   <div className="flex justify-between items-center text-xs">
                     <span className="bg-brand-primary/20 border border-brand-primary/30 text-brand-primary text-[10px] font-black uppercase px-2.5 py-1 rounded tracking-wider">
                       COMBINED PREMIUM / DEPOSIT
@@ -403,7 +426,7 @@ export default function PlanQuotationModal({
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-                    <div className="bg-[#24504a] border border-[#35685e] p-3 rounded-xl flex justify-between items-center">
+                    <div className="bg-[#1e5546] border border-[#35685e] p-3 rounded-xl flex justify-between items-center">
                       <div>
                         <div className="font-bold text-[#d9e6da] uppercase text-[10px] tracking-wide">
                           POLICY 1: {selectedProduct?.productName || 'PRIMARY PLAN'}
@@ -415,7 +438,7 @@ export default function PlanQuotationModal({
                       </div>
                     </div>
 
-                    <div className="bg-[#24504a] border border-[#35685e] p-3 rounded-xl flex justify-between items-center">
+                    <div className="bg-[#1e5546] border border-[#35685e] p-3 rounded-xl flex justify-between items-center">
                       <div>
                         <div className="font-bold text-[#d9e6da] uppercase text-[10px] tracking-wide">
                           POLICY 2: SHANTA SDPP - {comboSdppPlan.toUpperCase()}
@@ -491,7 +514,7 @@ export default function PlanQuotationModal({
                     </div>
 
                     {/* Accumulated Result Card */}
-                    <div className="bg-[#193b37] text-white border border-[#24504a] rounded-xl p-4 space-y-3 shadow-sm">
+                    <div className="bg-[#193b37] text-white border border-[#1e5546] rounded-xl p-4 space-y-3 shadow-sm">
                       <div className="flex justify-between items-center">
                         <span className="text-[10px] font-bold uppercase text-[#a9c2b2]">ACCUMULATED RESULT</span>
                         <span className="bg-brand-primary/20 text-brand-primary text-[9px] font-black uppercase px-2 py-0.5 rounded">TOTAL</span>
@@ -529,7 +552,7 @@ export default function PlanQuotationModal({
                   <div className="space-y-3.5">
                     
                     {/* 1. Accumulated Maturity Benefit */}
-                    <div className="bg-[#f3f6ef] border border-[#dce4da] rounded-xl p-3.5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
+                    <div className="bg-[#eef3d8] border border-[#e8d9c8] border-l-4 border-l-[#f37021] rounded-xl p-3.5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
                       <div>
                         <div className="text-xs font-black uppercase text-[#193b37]">{comboFigures.maturityBenefitTitle}</div>
                         <div className="text-[11px] text-[#64736f] font-medium">
@@ -542,7 +565,7 @@ export default function PlanQuotationModal({
                     </div>
 
                     {/* 2. Total Combined Life Coverage */}
-                    <div className="bg-[#f3f6ef] border border-[#dce4da] rounded-xl p-3.5 space-y-3">
+                    <div className="bg-[#eef3d8] border border-[#e8d9c8] border-l-4 border-l-[#f37021] rounded-xl p-3.5 space-y-3">
                       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 border-b border-[#dce4da] pb-2">
                         <div>
                           <div className="text-xs font-black uppercase text-[#193b37]">TOTAL COMBINED LIFE COVERAGE (DEATH BENEFIT)</div>
@@ -585,7 +608,7 @@ export default function PlanQuotationModal({
                     </div>
 
                     {/* 3. Combined Accidental Coverage */}
-                    <div className="bg-[#f3f6ef] border border-[#dce4da] rounded-xl p-3.5 space-y-3">
+                    <div className="bg-[#eef3d8] border border-[#e8d9c8] border-l-4 border-l-[#f37021] rounded-xl p-3.5 space-y-3">
                       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 border-b border-[#dce4da] pb-2">
                         <div>
                           <div className="text-xs font-black uppercase text-[#193b37]">COMBINED ACCIDENTAL COVERAGE (POLICY 1 & POLICY 2)</div>
@@ -695,7 +718,7 @@ export default function PlanQuotationModal({
                     </div>
 
                     {/* 4. Total Combined Critical Illness Coverage */}
-                    <div className="bg-[#f3f6ef] border border-[#dce4da] rounded-xl p-3.5 space-y-3">
+                    <div className="bg-[#eef3d8] border border-[#e8d9c8] border-l-4 border-l-[#f37021] rounded-xl p-3.5 space-y-3">
                       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 border-b border-[#dce4da] pb-2">
                         <div>
                           <div className="text-xs font-black uppercase text-[#193b37]">TOTAL COMBINED CRITICAL ILLNESS COVERAGE</div>
@@ -734,7 +757,7 @@ export default function PlanQuotationModal({
                     </div>
 
                     {/* 5. Estimated Total Tax Rebate (10%) - PLACED AT THE VERY END */}
-                    <div className="bg-[#f3f6ef] border border-[#dce4da] rounded-xl p-3.5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
+                    <div className="bg-[#eef3d8] border border-[#e8d9c8] border-l-4 border-l-[#f37021] rounded-xl p-3.5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
                       <div>
                         <div className="text-xs font-black uppercase text-[#193b37]">ESTIMATED TOTAL TAX REBATE (10%)</div>
                         <div className="text-[11px] text-[#64736f] font-medium">
@@ -747,7 +770,7 @@ export default function PlanQuotationModal({
                     </div>
 
                     {/* 6. Partner hospital lab-test discount — every policy */}
-                    <div className="bg-[#f3f6ef] border border-[#dce4da] rounded-xl p-3.5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
+                    <div className="bg-[#eef3d8] border border-[#e8d9c8] border-l-4 border-l-[#f37021] rounded-xl p-3.5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
                       <div>
                         <div className="text-xs font-black uppercase text-[#193b37]">PARTNER HOSPITAL LAB TEST DISCOUNT</div>
                         <div className="text-[11px] text-[#64736f] font-medium">
@@ -763,540 +786,13 @@ export default function PlanQuotationModal({
                 </div>
 
               </div>
-            ) : (
-              <>
-                {/* Standard Single Policy Layout — SDPP keeps the existing layout */}
-                <div className="space-y-3">
-                  <h3 className="text-xs font-black uppercase tracking-wider text-slate-900 border-b-2 border-slate-200 pb-2 flex items-center justify-between">
-                    <span>1. Premium Commitment & Deposit Summary</span>
-                    <span className="text-[10px] font-mono text-slate-500">Currency: BDT (৳)</span>
-                  </h3>
-
-                  <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                    <table className="w-full text-left text-xs border-collapse">
-                      <thead>
-                        <tr className="bg-slate-900 text-white font-bold text-[10px] uppercase tracking-wider">
-                          <th className="p-3 border-r border-slate-800">Plan Description</th>
-                          <th className="p-3 border-r border-slate-800 text-center">Payment Frequency</th>
-                          <th className="p-3 border-r border-slate-800 text-right">Periodic Deposit</th>
-                          <th className="p-3 border-r border-slate-800 text-right">Annual Commitment</th>
-                          <th className="p-3 text-right">Total Term Pay ({input.term} Yrs)</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-200">
-                        {isSDPP ? (
-                          <>
-                            {/* Deposit Premium Row */}
-                            <tr className="hover:bg-slate-50">
-                              <td className="p-3 border-r border-slate-200 font-bold text-slate-900">
-                                Deposit Amount (Basic Plan - {input.sdppPlan || 'Elite'})
-                              </td>
-                              <td className="p-3 border-r border-slate-200 text-center font-medium">{input.paymentMethod}</td>
-                              <td className="p-3 border-r border-slate-200 text-right font-mono font-bold">
-                                {formatCurrency(basicDepositPeriodic)}
-                              </td>
-                              <td className="p-3 border-r border-slate-200 text-right font-mono">
-                                {formatCurrency(basicDepositAnnual)}
-                              </td>
-                              <td className="p-3 text-right font-mono font-bold text-slate-900">
-                                {formatCurrency(basicDepositTotalTerm)}
-                              </td>
-                            </tr>
-
-                            {/* Hospital Coverage Premium (if > 0) */}
-                            {hiPeriodic > 0 && (
-                              <tr className="hover:bg-slate-50 text-slate-800">
-                                <td className="p-3 border-r border-slate-200 font-semibold text-blue-900">
-                                  Hospital Coverage Premium (HI Rider)
-                                </td>
-                                <td className="p-3 border-r border-slate-200 text-center font-medium">{input.paymentMethod}</td>
-                                <td className="p-3 border-r border-slate-200 text-right font-mono font-bold text-blue-900">
-                                  {formatCurrency(hiPeriodic)}
-                                </td>
-                                <td className="p-3 border-r border-slate-200 text-right font-mono text-blue-900">
-                                  {formatCurrency(hiAnnual)}
-                                </td>
-                                <td className="p-3 text-right font-mono font-bold text-blue-900">
-                                  {formatCurrency(hiTotalTerm)}
-                                </td>
-                              </tr>
-                            )}
-
-                            {/* Critical Illness Premium (if > 0) */}
-                            {ciPeriodic > 0 && (
-                              <tr className="hover:bg-slate-50 text-slate-800">
-                                <td className="p-3 border-r border-slate-200 font-semibold text-purple-900">
-                                  Critical Illness Premium (CI Rider)
-                                </td>
-                                <td className="p-3 border-r border-slate-200 text-center font-medium">{input.paymentMethod}</td>
-                                <td className="p-3 border-r border-slate-200 text-right font-mono font-bold text-purple-900">
-                                  {formatCurrency(ciPeriodic)}
-                                </td>
-                                <td className="p-3 border-r border-slate-200 text-right font-mono text-purple-900">
-                                  {formatCurrency(ciAnnual)}
-                                </td>
-                                <td className="p-3 text-right font-mono font-bold text-purple-900">
-                                  {formatCurrency(ciTotalTerm)}
-                                </td>
-                              </tr>
-                            )}
-
-                            {/* Total Accumulated Financial Commitment Row */}
-                            <tr className="bg-slate-100 font-black text-slate-900">
-                              <td colSpan={2} className="p-3 border-r border-slate-200 uppercase text-[10px] tracking-wider text-slate-700">
-                                Total Combined Financial Commitment
-                              </td>
-                              <td className="p-3 border-r border-slate-200 text-right font-mono text-slate-900">
-                                {formatCurrency(selectedProduct?.totalPremium?.[input.paymentMethod] || (basicDepositPeriodic + hiPeriodic + ciPeriodic))}
-                              </td>
-                              <td className="p-3 border-r border-slate-200 text-right font-mono text-slate-900">
-                                {formatCurrency(selectedProduct?.totalPremium?.['Yearly'] || (basicDepositAnnual + hiAnnual + ciAnnual))}
-                              </td>
-                              <td className="p-3 text-right font-mono text-base text-brand-primary">
-                                {formatCurrency(primaryPaid)}
-                              </td>
-                            </tr>
-                          </>
-                        ) : (
-                          <>
-                            {/* Basic Policy Premium */}
-                            <tr className="hover:bg-slate-50">
-                              <td className="p-3 border-r border-slate-200 font-bold text-slate-900">
-                                Basic Policy ({selectedProduct?.productName || 'Primary Plan'})
-                              </td>
-                              <td className="p-3 border-r border-slate-200 text-center font-medium">{input.paymentMethod}</td>
-                              <td className="p-3 border-r border-slate-200 text-right font-mono font-bold">
-                                {formatCurrency(selectedProduct?.basePremium?.[input.paymentMethod] || 0)}
-                              </td>
-                              <td className="p-3 border-r border-slate-200 text-right font-mono">
-                                {formatCurrency(selectedProduct?.basePremium?.['Yearly'] || 0)}
-                              </td>
-                              <td className="p-3 text-right font-mono font-bold text-slate-900">
-                                {formatCurrency((selectedProduct?.basePremium?.[input.paymentMethod] || 0) * paymentModeMultiplier * input.term)}
-                              </td>
-                            </tr>
-
-                            {/* Accidental Rider (if opted) */}
-                            {input.hasAccidentalProtection && (
-                              <tr className="hover:bg-slate-50 text-slate-800">
-                                <td className="p-3 border-r border-slate-200 font-semibold text-emerald-900">
-                                  Accidental Rider Protection (ADB/AMR/APTD/APPD)
-                                </td>
-                                <td className="p-3 border-r border-slate-200 text-center font-medium">{input.paymentMethod}</td>
-                                <td className="p-3 border-r border-slate-200 text-right font-mono font-bold text-emerald-900">
-                                  {formatCurrency(selectedProduct?.adbPremium?.[input.paymentMethod] || 0)}
-                                </td>
-                                <td className="p-3 border-r border-slate-200 text-right font-mono text-emerald-900">
-                                  {formatCurrency(selectedProduct?.adbPremium?.['Yearly'] || 0)}
-                                </td>
-                                <td className="p-3 text-right font-mono font-bold text-emerald-900">
-                                  {formatCurrency((selectedProduct?.adbPremium?.[input.paymentMethod] || 0) * paymentModeMultiplier * input.term)}
-                                </td>
-                              </tr>
-                            )}
-
-                            {/* CI Classic (if opted) */}
-                            {input.hasCIClassic && (
-                              <tr className="hover:bg-slate-50 text-slate-800">
-                                <td className="p-3 border-r border-slate-200 font-semibold text-purple-900">
-                                  Critical Illness Classic Protection
-                                </td>
-                                <td className="p-3 border-r border-slate-200 text-center font-medium">{input.paymentMethod}</td>
-                                <td className="p-3 border-r border-slate-200 text-right font-mono font-bold text-purple-900">
-                                  {formatCurrency(selectedProduct?.ciClassicPremium?.[input.paymentMethod] || 0)}
-                                </td>
-                                <td className="p-3 border-r border-slate-200 text-right font-mono text-purple-900">
-                                  {formatCurrency(selectedProduct?.ciClassicPremium?.['Yearly'] || 0)}
-                                </td>
-                                <td className="p-3 text-right font-mono font-bold text-purple-900">
-                                  {formatCurrency((selectedProduct?.ciClassicPremium?.[input.paymentMethod] || 0) * paymentModeMultiplier * input.term)}
-                                </td>
-                              </tr>
-                            )}
-
-                            {/* CI Standard (if opted) */}
-                            {input.hasCIStandard && (
-                              <tr className="hover:bg-slate-50 text-slate-800">
-                                <td className="p-3 border-r border-slate-200 font-semibold text-purple-900">
-                                  Standard Critical Illness Protection
-                                </td>
-                                <td className="p-3 border-r border-slate-200 text-center font-medium">{input.paymentMethod}</td>
-                                <td className="p-3 border-r border-slate-200 text-right font-mono font-bold text-purple-900">
-                                  {formatCurrency(selectedProduct?.ciStandardPremium?.[input.paymentMethod] || 0)}
-                                </td>
-                                <td className="p-3 border-r border-slate-200 text-right font-mono text-purple-900">
-                                  {formatCurrency(selectedProduct?.ciStandardPremium?.['Yearly'] || 0)}
-                                </td>
-                                <td className="p-3 text-right font-mono font-bold text-purple-900">
-                                  {formatCurrency((selectedProduct?.ciStandardPremium?.[input.paymentMethod] || 0) * paymentModeMultiplier * input.term)}
-                                </td>
-                              </tr>
-                            )}
-
-                            {/* Total Financial Commitment */}
-                            <tr className="bg-slate-100 font-black text-slate-900">
-                              <td colSpan={2} className="p-3 border-r border-slate-200 uppercase text-[10px] tracking-wider text-slate-700">
-                                Total Financial Commitment ({input.paymentMethod})
-                              </td>
-                              <td className="p-3 border-r border-slate-200 text-right font-mono text-slate-900">
-                                {formatCurrency(selectedProduct?.totalPremium?.[input.paymentMethod] || 0)}
-                              </td>
-                              <td className="p-3 border-r border-slate-200 text-right font-mono text-slate-900">
-                                {formatCurrency(selectedProduct?.totalPremium?.['Yearly'] || 0)}
-                              </td>
-                              <td className="p-3 text-right font-mono text-base text-brand-primary">
-                                {formatCurrency(primaryPaid)}
-                              </td>
-                            </tr>
-                          </>
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-
-                {/* Compare all calculated payment modes; preserve the selected mode emphasis. */}
-                {!isSDPP && selectedProduct?.totalPremium && (
-                  <div className="space-y-2 print:break-inside-avoid">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-xs font-black uppercase tracking-wider text-slate-900">Premium by Payment Frequency</h3>
-                      <span className="text-[10px] text-slate-500">Selected mode highlighted</span>
-                    </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      {(['Monthly', 'Quarterly', 'Half-yearly', 'Yearly'] as const).map(mode => (
-                        <div key={mode} className={cn('rounded-lg border p-2.5 text-center', input.paymentMethod === mode ? 'border-brand-primary bg-brand-primary/10 ring-1 ring-brand-primary' : 'border-slate-200 bg-white')}>
-                          <div className={cn('text-[10px] uppercase tracking-wide', input.paymentMethod === mode ? 'font-black text-brand-primary' : 'font-semibold text-slate-500')}>{mode}{input.paymentMethod === mode ? ' • Selected' : ''}</div>
-                          <div className={cn('mt-1 font-mono text-sm', input.paymentMethod === mode ? 'font-black text-brand-primary' : 'font-semibold text-slate-800')}>{formatCurrency(selectedProduct.totalPremium[mode] ?? 0)}</div>
-                        </div>
-                      ))}
-                    </div>
-                    {input.paymentMethod === 'Single' && <div className="rounded-lg border border-brand-primary bg-brand-primary/10 p-2.5 text-center font-black text-brand-primary">Single Premium (Selected): {formatCurrency(selectedProduct.totalPremium.Single ?? 0)}</div>}
-                  </div>
-                )}
-
-                {/* Coverage & Benefit Highlights */}
-                <div className="space-y-3">
-                  <h3 className="text-xs font-black uppercase tracking-wider text-slate-900 border-b-2 border-slate-200 pb-2">
-                    2. Comprehensive Coverage & Benefits
-                  </h3>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    
-                    {/* 1. Survival Benefits */}
-                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
-                      <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
-                        <Sparkles className="w-4 h-4 text-brand-primary" />
-                        <h4 className="text-xs font-black uppercase text-slate-900">1. Survival Benefits</h4>
-                      </div>
-                      <p className="text-[11px] text-slate-500">What you receive while alive and healthy.</p>
-                      <div className="space-y-2.5 text-xs">
-                        <div className="space-y-0.5 pb-1">
-                          <div className="text-[11px] font-semibold text-slate-700">Policy Maturity Benefit</div>
-                          <div className="text-right text-sm font-black font-mono text-slate-900">
-                            {isSDPP ? (
-                              input.customInterestRate && Number(input.customInterestRate) > 0
-                                ? formatCurrency(sdppData?.customMaturity || 0)
-                                : `${formatCurrency(sdppData?.maturity7 || primaryMaturity)} - ${formatCurrency(sdppData?.maturity9 || primaryMaturity)}`
-                            ) : (
-                              formatCurrency(primaryMaturity)
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Tax Rebate — 10% of yearly premium (Income Tax Act 2023) */}
-                        {primaryTaxRebate > 0 && (
-                          <div className="pt-2 border-t border-slate-200/80 space-y-1.5">
-                            <div className="text-[10px] font-black uppercase tracking-wider text-emerald-800">
-                              Tax Rebate
-                            </div>
-                            <div className="bg-emerald-50/50 p-2.5 rounded-lg border border-emerald-100 space-y-1">
-                              <div className="flex justify-between items-center">
-                                <div className="text-[11px] font-semibold text-emerald-900">{isSDPP ? 'Tax rebate (10% of yearly deposit)' : 'Tax rebate (10% of yearly premium)'}</div>
-                                <div className="text-right text-sm font-black font-mono text-emerald-700">
-                                  Up to {formatCurrency(primaryTaxRebate)} / yr
-                                </div>
-                              </div>
-                              <div className="text-[9px] text-emerald-700 leading-snug">
-                                As per Income Tax Act 2023 (Finance Act 2026). Actual rebate is the lowest of 3% of your total income, 10% of eligible investment and ৳7,50,000.
-                              </div>
-                            </div>
-                          </div>
-                        )}
-
-                        {/* Partner hospital lab-test discount — every policy */}
-                        <div className="pt-2 border-t border-slate-200/80 space-y-1.5">
-                          <div className="text-[10px] font-black uppercase tracking-wider text-blue-800">
-                            Healthcare Perks
-                          </div>
-                          <div className="bg-blue-50/50 p-2.5 rounded-lg border border-blue-100 flex justify-between items-center">
-                            <div>
-                              <div className="text-[11px] font-semibold text-blue-900">Lab test discount at partner hospitals & diagnostic centers</div>
-                              <div className="text-[9px] text-blue-700"><a href={PARTNER_HOSPITAL_LIST_URL} target="_blank" rel="noreferrer" className="font-bold text-brand-primary underline underline-offset-2 print:hidden">View hospital list →</a></div>
-                            </div>
-                            <div className="text-right text-sm font-black font-mono text-blue-700">
-                              Up to 40%
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Staged Maturity Breakdown for S3PP & S4PP */}
-                        {isS3PP && (
-                          <div className="pt-3 border-t border-slate-200 space-y-2">
-                            <div className="text-[10px] font-black uppercase tracking-wider text-slate-700">Maturity Summary</div>
-                            <div className="space-y-2 bg-amber-50/50 p-2.5 rounded-lg border border-amber-200/60 text-xs">
-                              <div className="border-b border-amber-200/40 pb-1.5">
-                                <div className="flex justify-between items-center text-[10px] font-bold uppercase tracking-wider text-amber-900">
-                                  <span>1/3 of the Policy Term (25%)</span>
-                                  <span className="font-mono text-slate-600">{issueYear + Math.round(input.term / 3)}</span>
-                                </div>
-                                <div className="text-sm font-black font-mono text-slate-900 pt-0.5">
-                                  {formatCurrency(input.sumAssured * 0.25)}
-                                </div>
-                              </div>
-
-                              <div className="border-b border-amber-200/40 pb-1.5">
-                                <div className="flex justify-between items-center text-[10px] font-bold uppercase tracking-wider text-amber-900">
-                                  <span>2/3 of the Policy Term (25%)</span>
-                                  <span className="font-mono text-slate-600">{issueYear + Math.round((input.term * 2) / 3)}</span>
-                                </div>
-                                <div className="text-sm font-black font-mono text-slate-900 pt-0.5">
-                                  {formatCurrency(input.sumAssured * 0.25)}
-                                </div>
-                              </div>
-
-                              <div>
-                                <div className="flex justify-between items-center text-[10px] font-bold uppercase tracking-wider text-amber-900">
-                                  <span>Remaining Sum Assured (50%)</span>
-                                  <span className="font-mono text-slate-600">{issueYear + input.term}</span>
-                                </div>
-                                <div className="text-sm font-black font-mono text-brand-primary pt-0.5">
-                                  {formatCurrency(input.sumAssured * 0.50)}
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-                        )}
-
-                        {isS4PP && (
-                          <div className="pt-3 border-t border-slate-200 space-y-2">
-                            <div className="text-[10px] font-black uppercase tracking-wider text-slate-700">Maturity Summary</div>
-                            <div className="space-y-2 bg-amber-50/50 p-2.5 rounded-lg border border-amber-200/60 text-xs">
-                              <div className="border-b border-amber-200/40 pb-1.5">
-                                <div className="flex justify-between items-center text-[10px] font-bold uppercase tracking-wider text-amber-900">
-                                  <span>1/4 of the Policy Term (15%)</span>
-                                  <span className="font-mono text-slate-600">{issueYear + Math.round(input.term / 4)}</span>
-                                </div>
-                                <div className="text-sm font-black font-mono text-slate-900 pt-0.5">
-                                  {formatCurrency(comboFigures.policy1MedicalReimbursement)}
-                                </div>
-                              </div>
-
-                              <div className="border-b border-amber-200/40 pb-1.5">
-                                <div className="flex justify-between items-center text-[10px] font-bold uppercase tracking-wider text-amber-900">
-                                  <span>2/4 of the Policy Term (15%)</span>
-                                  <span className="font-mono text-slate-600">{issueYear + Math.round((input.term * 2) / 4)}</span>
-                                </div>
-                                <div className="text-sm font-black font-mono text-slate-900 pt-0.5">
-                                  {formatCurrency(comboFigures.policy1MedicalReimbursement)}
-                                </div>
-                              </div>
-
-                              <div className="border-b border-amber-200/40 pb-1.5">
-                                <div className="flex justify-between items-center text-[10px] font-bold uppercase tracking-wider text-amber-900">
-                                  <span>3/4 of the Policy Term (15%)</span>
-                                  <span className="font-mono text-slate-600">{issueYear + Math.round((input.term * 3) / 4)}</span>
-                                </div>
-                                <div className="text-sm font-black font-mono text-slate-900 pt-0.5">
-                                  {formatCurrency(comboFigures.policy1MedicalReimbursement)}
-                                </div>
-                              </div>
-
-                              <div>
-                                <div className="flex justify-between items-center text-[10px] font-bold uppercase tracking-wider text-amber-900">
-                                  <span>Remaining Sum Assured (55%)</span>
-                                  <span className="font-mono text-slate-600">{issueYear + input.term}</span>
-                                </div>
-                                <div className="text-sm font-black font-mono text-brand-primary pt-0.5">
-                                  {formatCurrency(input.sumAssured * 0.55)}
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-
-                    {/* 2. Uncertainties Coverage — illness or accident while alive */}
-                    {(isSDPP ? (Boolean(sdppData?.ciCoverage) || (sdppData?.accidentalBenefit || 0) > 0) : Boolean(input.hasCIClassic || input.hasCIStandard || input.ciCoverage || input.hasAccidentalProtection)) && (
-                      <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
-                        <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
-                          <Activity className="w-4 h-4 text-brand-primary" />
-                          <h4 className="text-xs font-black uppercase text-slate-900">2. Uncertainties Coverage</h4>
-                        </div>
-                        <p className="text-[11px] text-slate-500">If illness or an accident strikes.</p>
-                        <div className="space-y-2.5 text-xs">
-                          {/* Critical Illness */}
-                          {(isSDPP ? Boolean(sdppData?.ciCoverage) : Boolean(input.hasCIClassic || input.hasCIStandard || input.ciCoverage)) && (
-                            <div className="space-y-1.5">
-                              <div className="text-[10px] font-black uppercase tracking-wider text-purple-800">
-                                Critical Illness (CI)
-                              </div>
-                              <div className="bg-purple-50/50 p-2.5 rounded-lg border border-purple-100 space-y-0.5">
-                                <div className="text-[11px] font-semibold text-purple-900">{input.hasCIClassic ? 'Critical Illness Classic' : input.hasCIStandard ? 'Critical Illness Standard' : 'Critical Illness Coverage'}</div>{(input.hasCIClassic || input.hasCIStandard) && onViewDiseases && <button type="button" onClick={()=>onViewDiseases(input.hasCIClassic ? 'classic' : 'standard')} className="text-[11px] font-extrabold text-brand-primary underline underline-offset-2 print:hidden">View Diseases →</button>}
-                                <div className="text-right text-sm font-black font-mono text-purple-700">
-                                  Up to {formatCurrency(isSDPP ? (sdppData?.ciCoverage || 0) : (input.ciCoverage || Math.min(input.sumAssured * 0.5, 1500000)))}
-                                </div>
-                              </div>
-                            </div>
-                          )}
-
-                          {/* SDPP accidental disability (built-in) */}
-                          {isSDPP && (sdppData?.accidentalBenefit || 0) > 0 && (
-                            <div className="pt-2 border-t border-slate-200/80 space-y-1.5">
-                              <div className="text-[10px] font-black uppercase tracking-wider text-emerald-800">
-                                Accidental Disability
-                              </div>
-                              <div className="bg-emerald-50/50 p-2.5 rounded-lg border border-emerald-100 flex justify-between items-center">
-                                <div>
-                                  <div className="text-[11px] font-semibold text-emerald-900">Accidental Permanent Total Disability (APTD)</div>
-                                  <div className="text-[9px] text-emerald-700">Double Sum Assured (200% SA)</div>
-                                </div>
-                                <div className="text-right text-sm font-black font-mono text-emerald-700">
-                                  {formatCurrency(sdppData?.accidentalBenefit || 0)}
-                                </div>
-                              </div>
-                            </div>
-                          )}
-
-                          {/* Standard accidental rider — disability & medical parts */}
-                          {!isSDPP && input.hasAccidentalProtection && (
-                            <div className="pt-2 border-t border-slate-200/80 space-y-2">
-                              <div className="text-[10px] font-black uppercase tracking-wider text-emerald-800">
-                                Accidental Rider — Disability & Medical
-                              </div>
-                              <div className="space-y-2 bg-emerald-50/50 p-2.5 rounded-lg border border-emerald-100">
-                                <div className="border-b border-emerald-200/50 pb-1.5 space-y-0.5">
-                                  <div className="text-[11px] font-semibold text-emerald-900">Accidental Medical Reimbursement (AMR)</div>
-                                  <div className="text-right text-sm font-black font-mono text-emerald-700">
-                                    Up to {formatCurrency(comboFigures.policy1MedicalReimbursement)} <span className="text-[10px] font-bold text-emerald-800">(15%)</span>
-                                  </div>
-                                </div>
-                                <div className="border-b border-emerald-200/50 pb-1.5 space-y-0.5">
-                                  <div className="text-[11px] font-semibold text-emerald-900">Accidental Permanent Total Disability (APTD)</div>
-                                  <div className="text-right text-sm font-black font-mono text-emerald-700">
-                                    {formatCurrency(input.sumAssured)} <span className="text-[10px] font-bold text-emerald-800">(100%)</span>
-                                  </div>
-                                </div>
-                                <div className="space-y-0.5">
-                                  <div className="text-[11px] font-semibold text-emerald-900">Accidental Permanent Partial Disability (APPD)</div>
-                                  <div className="text-right text-sm font-black font-mono text-emerald-700">
-                                    Up to {formatCurrency(input.sumAssured)} <span className="text-[10px] font-bold text-emerald-800">(100%)</span>
-                                  </div>
-                                </div>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* 3. Death Coverage */}
-                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3 sm:col-span-2">
-                      <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
-                        <Shield className="w-4 h-4 text-brand-primary" />
-                        <h4 className="text-xs font-black uppercase text-slate-900">3. Death Coverage</h4>
-                      </div>
-                      <p className="text-[11px] text-slate-500">If the policyholder dies — paid to your nominee.</p>
-                      <div className="space-y-2.5 text-xs">
-                        <div className="space-y-0.5 pb-1">
-                          <div className="text-[11px] font-semibold text-slate-700">Natural Death Cover (Life Cover)</div>
-                          <div className="text-right text-sm font-black font-mono text-slate-900">
-                            {isSDPP ? (
-                              input.sdppPlan === 'Prime' ? (
-                                'Account Value or Paid Basic Deposit'
-                              ) : (
-                                `${formatCurrency(typeof sdppData?.deathBenefit === 'number' ? sdppData.deathBenefit : (input.targetPremium || 5000) * 12 * input.term)} or Account Value`
-                              )
-                            ) : (
-                              formatCurrency(input.sumAssured)
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Child Education Monthly Stipend & Waiver of Premium */}
-                        {isChildPlan && (
-                          <div className="pt-2 border-t border-slate-200/80 space-y-1.5">
-                            <div className="text-[10px] font-black uppercase tracking-wider text-amber-800">
-                              Child Education Stipend ({childPercentageStr}% of SA)
-                            </div>
-                            <div className="bg-amber-50/60 p-2.5 rounded-lg border border-amber-200/80 space-y-1">
-                              <div className="flex justify-between items-center">
-                                <div className="text-[11px] font-bold text-amber-950">Monthly Education Stipend</div>
-                                <div className="text-right text-sm font-black font-mono text-amber-800">
-                                  {formatCurrency(childStipend)} / mo
-                                </div>
-                              </div>
-                              <div className="text-[9px] text-amber-900 leading-snug">
-                                Guaranteed monthly stipend paid upon death of the policyholder until maturity. All future premiums are waived in full.
-                              </div>
-                            </div>
-                          </div>
-                        )}
-
-                        {/* Accidental Death Benefit (death part of the accidental cover) */}
-                        {isSDPP ? (
-                          <div className="pt-2 border-t border-slate-200/80 space-y-1.5">
-                            <div className="text-[10px] font-black uppercase tracking-wider text-emerald-800">
-                              Accidental Death Benefit
-                            </div>
-                            <div className="bg-emerald-50/50 p-2.5 rounded-lg border border-emerald-100">
-                              <div className="flex justify-between items-center">
-                                <div>
-                                  <div className="text-[11px] font-semibold text-emerald-900">Accidental Death Benefit</div>
-                                  <div className="text-[9px] text-emerald-700">
-                                    {input.sdppPlan === 'Prime' ? 'Accidental Cover + Natural Death Cover' : 'Double Sum Assured + Main Life Cover'}
-                                  </div>
-                                </div>
-                                <div className="text-right text-sm font-black font-mono text-emerald-700">
-                                  {input.sdppPlan === 'Prime' ? (
-                                    `${formatCurrency(sdppData?.accidentalBenefit || 0)} + Death Benefit`
-                                  ) : (
-                                    formatCurrency((sdppData?.accidentalBenefit || 0) + (typeof sdppData?.deathBenefit === 'number' ? sdppData.deathBenefit : 0))
-                                  )}
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-                        ) : (
-                          input.hasAccidentalProtection && (
-                            <div className="pt-2 border-t border-slate-200/80 space-y-2">
-                              <div className="text-[10px] font-black uppercase tracking-wider text-emerald-800">
-                                Accidental Rider — Death Benefit
-                              </div>
-                              <div className="bg-emerald-50/50 p-2.5 rounded-lg border border-emerald-100">
-                                <div className="space-y-0.5">
-                                  <div className="text-[11px] font-semibold text-emerald-900">Accidental Death Benefit (200%)</div>
-                                  <div className="text-right text-sm font-black font-mono text-emerald-700">
-                                    {formatCurrency(comboFigures.policy1AccidentalCover)}
-                                  </div>
-                                </div>
-                              </div>
-                            </div>
-                          )
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </>
             )}
 
-            {/* Disclaimer & Footer on Page 1 for Combo & SDPP Illustration */}
-            {(isComboEnabled || isSDPP) && (
+            {/* Disclaimer & Footer on Page 1 for the Combo Illustration */}
+            {isComboEnabled && (
               <>
                 {/* Good to know before you decide */}
-                <div className={cn("bg-[#f7f8ef] border border-brand-primary/30 rounded-xl p-4 space-y-2 text-[10px] text-slate-700 leading-relaxed mt-6", isComboEnabled && "text-[#3d4f4a]")}>
+                <div className={cn("bg-[#fdf1e7]/60 border border-[#e8d9c8] rounded-xl p-4 space-y-2 text-[10px] text-slate-700 leading-relaxed mt-6", isComboEnabled && "text-[#3d4f4a]")}>
                   <h4 className={cn("font-bold uppercase tracking-wider text-slate-900 text-[11px]", isComboEnabled && "text-[#193b37]")}>Good to know before you decide</h4>
                   <ul className="list-disc list-inside space-y-1.5 font-medium">
                     <li>You get <strong>31 days of grace</strong> to pay a due premium. If premiums stop after at least 2 years, most plans let you keep a reduced <strong>paid-up</strong> cover instead of surrendering.</li>
@@ -1308,7 +804,7 @@ export default function PlanQuotationModal({
                   </ul>
                 </div>
 
-                <div className={cn("bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 text-[10px] text-slate-600 leading-relaxed mt-6", isComboEnabled && "bg-[#faf7ee] border-[#e7dfc9] text-[#55665f]")}>
+                <div className={cn("bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 text-[10px] text-slate-600 leading-relaxed mt-6", isComboEnabled && "bg-[#fdf1e7]/60 border-[#e8d9c8] text-[#55665f]")}>
                   <h4 className={cn("font-bold uppercase tracking-wider text-slate-900 flex items-center gap-1.5 text-[11px]", isComboEnabled && "text-[#193b37]")}>
                     <Scale className={cn("w-3.5 h-3.5 text-slate-700", isComboEnabled && "text-[#3d4f4a]")} /> Important Disclaimer & Notes
                   </h4>
@@ -1329,15 +825,17 @@ export default function PlanQuotationModal({
           </div>
           )}
 
-          {/* Standard single-policy quotation — one continuous app-style page.
-              No paper sheet, no letterhead: the logo, client details and
-              policy grid live in the downloaded PDF illustration only. */}
+          {/* Standard single-policy quotation — sample sheet first,
+              then the detailed app-style preview sections. */}
           {!isComboEnabled && !isSDPP && (
             <div
               data-quotation-content="true"
               data-page="1"
               className="w-full space-y-4 sm:space-y-6"
             >
+              {/* Sample-sheet illustration (Mahadi 2026-12-30) — same
+                  sheet as the PDF, above the detailed preview below. */}
+              {sampleModel && <SampleSheet model={sampleModel} />}
               {/* Slim heading — product + term only */}
               <div className="rounded-2xl border border-[#e5e8df] bg-white p-4 sm:p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1447,11 +945,11 @@ export default function PlanQuotationModal({
                       </div>
                     )}
 
-                    {/* Tax rebate — 10% of yearly premium (Income Tax Act 2023) */}
+                    {/* Tax rebate — 10% of Tax year paid premium (Income Tax Act 2023) */}
                     {primaryTaxRebate > 0 && (
                       <div className="space-y-1 pt-3 border-t border-[#e5e8df]">
                         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
-                          <div className="text-xs font-bold text-brand-text">Tax rebate (10% of yearly premium)</div>
+                          <div className="text-xs font-bold text-brand-text">Tax rebate (10% of Tax year paid premium)</div>
                           <div className="font-mono font-black text-base text-brand-primary text-right">Up to {formatCurrency(primaryTaxRebate)} / yr</div>
                         </div>
                         <p className="text-[11px] text-slate-500">As per Income Tax Act 2023 (Finance Act 2026). Actual rebate is the lowest of 3% of your total income, 10% of eligible investment and ৳7,50,000.</p>
@@ -1726,6 +1224,96 @@ export default function PlanQuotationModal({
         customerEmail={input.email}
         getPdf={getSharePdf}
       />
+    </div>
+  );
+}
+
+/* Sample-sheet illustration (Mahadi 2026-12-30): preview = PDF sheet.
+   Watermark DRAFT, no logo — SDPP and other policy calculators alike.
+   Figures unchanged from the quotation model; BDT shown as Tk. */
+const tkText = (value: string) => value.replace(/BDT /g, 'Tk ').replace(/\u09F3/g, 'Tk ');
+function SampleSection({ title, rows, totalLast }: { title: string; rows: string[][]; totalLast?: boolean }) {
+  return (
+    <section>
+      <h3 className="border-l-4 border-[#f37021] bg-[#eef3d8] px-3 py-1.5 text-sm font-extrabold text-[#193b37]">{title}</h3>
+      <div>
+        {rows.map((row, i) => {
+          const total = totalLast && i === rows.length - 1;
+          return (
+            <div key={row[0]} className={`flex items-start justify-between gap-3 border-b border-[#e8e2d9] px-2 py-1.5 ${total ? 'bg-[#fdf1e7] font-extrabold' : ''}`}>
+              <span className="min-w-0 flex-1 text-sm text-[#475569]">{tkText(row[0])}</span>
+              <span className={`shrink-0 text-right text-sm font-bold tabular-nums ${total ? 'text-[#f37021]' : 'text-[#193b37]'}`}>{tkText(row[1] ?? '')}</span>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+function SampleSheet({ model }: { model: QuotationModel }) {
+  const policy = model.policies[0];
+  const input = model.input;
+  const dateText = formatDateDMY(input.issueDate || new Date().toISOString().slice(0, 10));
+  const suffix = policy.mode === 'Monthly' ? ' / month' : policy.mode === 'Quarterly' ? ' / quarter' : policy.mode === 'Half-yearly' ? ' / half-year' : policy.mode === 'Yearly' ? ' / year' : ' one-time';
+  const breakdown = policy.summary.find((b) => b.title === 'Premium breakdown');
+  const frequencies = policy.schedules.find((b) => b.title === 'Other payment frequencies');
+  const sdpp = policy.sdpp;
+  const summary: [string, string][] = [
+    ['Proposer', input.name?.trim() || 'Valued customer'],
+    ['Age / Gender', `${input.age} years / ${input.gender}`],
+    ['Plan', policy.title],
+    ['Term', `${input.term} Years`],
+    ['Payment Mode', policy.mode],
+    ['Sum Assured', sdpp ? (typeof sdpp.sumAssured === 'number' ? tkText(formatCurrency(sdpp.sumAssured)) : tkText(String(sdpp.sumAssured))) : tkText(formatCurrency(policy.coverage))],
+  ];
+  return (
+    <div className="relative overflow-hidden rounded-xl border border-[#e8d9c8] bg-white p-4 text-[#193b37] sm:p-5">
+      <div aria-hidden className="pointer-events-none absolute inset-0 flex items-center justify-center">
+        <span className="-rotate-[32deg] text-[92px] font-extrabold leading-none tracking-widest text-[#978c21]/15 sm:text-[132px]">DRAFT</span>
+      </div>
+      <div className="relative space-y-4">
+        <div className="flex justify-between text-[11px] text-[#64736f]"><span>Shanta Life Insurance PLC - Illustration - Sample</span><span>{dateText}</span></div>
+        <header className="flex items-start justify-between gap-3 border-b-4 border-[#978c21] bg-[#fdf1e7] p-4">
+          <div className="min-w-0">
+            <h2 className="text-2xl font-extrabold text-[#17233b] sm:text-3xl">Illustration</h2>
+            <p className="truncate text-xs font-extrabold uppercase tracking-wide text-[#978c21]">{policy.title}</p>
+          </div>
+          <div className="shrink-0 text-right">
+            <span className="inline-block bg-[#eef3d8] px-3 py-1 text-sm font-extrabold text-[#978c21]">Sample</span>
+            <p className="mt-1 text-xs text-[#64736f]">{dateText}</p>
+          </div>
+        </header>
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
+          {summary.map(([label, value]) => (
+            <div key={label} className="min-w-0"><dt className="text-xs text-[#64736f]">{label}</dt><dd className="truncate text-sm font-extrabold">{value}</dd></div>
+          ))}
+        </dl>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="bg-[#17453a] p-3 text-white sm:p-4">
+            <p className="text-[11px] font-extrabold uppercase">You Pay</p>
+            <p className="mt-1 text-lg font-extrabold tabular-nums sm:text-2xl">{tkText(formatCurrency(policy.premium))}<small className="text-xs">{suffix}</small></p>
+            <p className="mt-1 text-[11px] text-[#d7e5dc]">Total payable over {input.term} yrs: {tkText(formatCurrency(policy.totalPaid))}</p>
+          </div>
+          <div className="border border-[#e8d9c8] bg-white p-3 sm:p-4">
+            <p className="text-[11px] font-extrabold uppercase text-[#64736f]">{sdpp ? 'Estimated Maturity' : 'You Are Covered For'}</p>
+            <p className="mt-1 text-lg font-extrabold tabular-nums text-[#f37021] sm:text-2xl">{sdpp ? `${tkText(formatCurrency(sdpp.maturityLower))} - ${tkText(formatCurrency(sdpp.maturityHigher))}` : tkText(formatCurrency(policy.coverage))}</p>
+            <p className="mt-1 text-[11px] text-[#64736f]">{sdpp ? `At ${sdpp.lowerRate}% - ${sdpp.higherRate}% crediting rate, not guaranteed` : 'Sum Assured'}</p>
+          </div>
+        </div>
+        {breakdown && <SampleSection title="Premium Breakdown" totalLast rows={breakdown.rows.map((r) => [(r[0] === 'Total payable' || r[0] === 'Total') ? `Total payable (${policy.mode})` : r[0], r[1]])} />}
+        <SampleSection title={policy.benefits.survival.title} rows={policy.benefits.survival.rows} />
+        {policy.benefits.uncertainties && <SampleSection title={policy.benefits.uncertainties.title} rows={policy.benefits.uncertainties.rows} />}
+        <SampleSection title={policy.benefits.death.title} rows={policy.benefits.death.rows} />
+        {frequencies && <SampleSection title="Other Payment Frequencies" rows={frequencies.rows} />}
+        <div className="flex flex-wrap items-end justify-between gap-2 border border-[#e8d9c8] bg-[#fdf1e7] p-3">
+          <div><p className="text-[11px] font-extrabold text-[#64736f]">Your Agent / RO</p><p className="text-sm font-extrabold">Relationship Officer (RO)</p></div>
+          <p className="text-xs text-[#64736f]">Relationship Officer (RO)</p>
+        </div>
+        <footer className="flex flex-wrap justify-between gap-2 border-t border-[#e8e2d9] pt-2 text-[11px] text-[#64736f]">
+          <span>Sample illustration - figures are indicative and subject to official verification and policy terms.</span>
+          <strong>Shanta Life Insurance PLC</strong>
+        </footer>
+      </div>
     </div>
   );
 }

@@ -1,8 +1,13 @@
-import jsPDF from 'jspdf';
+import jsPDFModule from 'jspdf';
 import { autoTable, type UserOptions } from 'jspdf-autotable';
 import { formatDateDMY, formatDateObjDMY } from './dateFormat';
-import { buildQuotationModel, quoteMoney, type CiConditionEntry, type CiRiderSchedule, type QuotationOptions, type QuoteBenefitPart, type QuotePolicy, type QuoteTable } from './quotationModel';
+import { buildQuotationModel, quoteMoney, type CiConditionEntry, type CiRiderSchedule, type QuotationOptions, type QuotePolicy, type QuoteTable } from './quotationModel';
 import type { ComboQuotation, ComboRow } from './comboQuotation';
+
+// Vite unwraps the jsPDF UMD default to the constructor; Node (tests) hands
+// back the module object. Accept both so the PDF can be generated in tests.
+const jsPDF = ((jsPDFModule as { jsPDF?: unknown }).jsPDF ?? jsPDFModule) as typeof jsPDFModule;
+type JsPdfDocument = InstanceType<typeof jsPDFModule>;
 
 const INK = '#193b37';
 const MUTED = '#64736f';
@@ -22,15 +27,13 @@ const CI_BENGALI = { x: LEFT + 104, width: 72, size: 7.4, scale: 3, lineHeight: 
 const CI_ROW_PAD = 0.7;
 
 /** Purpose-built A4 report: real text and row-aware pagination, never a screenshot of the UI. */
-export async function createQuotationPdf(options: QuotationOptions, generatedAt = new Date()): Promise<jsPDF> {
+export async function createQuotationPdf(options: QuotationOptions, generatedAt = new Date()): Promise<JsPdfDocument> {
   const model = buildQuotationModel(options);
   const pdf = new jsPDF({ unit: 'mm', format: 'a4', compress: true, putOnlyUsedFonts: true });
   pdf.setProperties({ title: 'Personalized insurance quotation | PremiumPulse', subject: model.combo ? model.combo.title : model.policies.map(policy => policy.title).join(' + '), author: 'PremiumPulse', creator: 'PremiumPulse quotation engine' });
   const issueDate = model.input.issueDate || model.input.purchaseDate || generatedAt.toISOString().slice(0, 10);
   const reference = `PP-${generatedAt.toISOString().replace(/[-:TZ.]/g, '').slice(0, 14)}`;
-  const logoResponse = await fetch('/shanta-life-logo.png');
-  if (!logoResponse.ok) throw new Error('The quotation logo could not be loaded. Please retry when the app is fully loaded.');
-  const logo = new Uint8Array(await logoResponse.arrayBuffer());
+  const isCombo = Boolean(model.combo);
   let y = 43;
   let activePolicy = '';
   const headedPages = new Set<number>();
@@ -47,16 +50,15 @@ export async function createQuotationPdf(options: QuotationOptions, generatedAt 
     headedPages.add(pageNumber);
     pdf.setFillColor(ACCENT);
     pdf.rect(0, 0, 210, 2, 'F');
-    const image = pdf.getImageProperties(logo);
-    pdf.addImage(logo, 'PNG', LEFT, 12, 33, 33 * image.height / image.width, 'shanta-logo');
-    text('PREMIUMPULSE  /  PERSONALIZED ILLUSTRATION', 91, 16, 7.4, MUTED, true);
-    text('UNOFFICIAL SAMPLE - NOT A CONTRACT', 91, 22, 7.3, INK, true);
-    text(`Issue date: ${formatDateDMY(issueDate)}   |   ${reference}`, 91, 28, 7, MUTED);
+    // No logo on illustration PDFs (Mahadi 2026-12-30); combo sheet keeps its own header.
+    text('PREMIUMPULSE  /  PERSONALIZED ILLUSTRATION', LEFT, 16, 7.4, MUTED, true);
+    text('UNOFFICIAL SAMPLE - NOT A CONTRACT', LEFT, 22, 7.3, INK, true);
+    text(`Issue date: ${formatDateDMY(issueDate)}   |   ${reference}`, LEFT, 28, 7, MUTED);
     pdf.setDrawColor(LINE);
     pdf.line(LEFT, 35, 194, 35);
     if (activePolicy) text(activePolicy, LEFT, 41, 7.2, MUTED);
   };
-  function newPage() { pdf.addPage(); header(); y = 49; }
+  function newPage() { pdf.addPage(); header(); y = isCombo ? 40 : 49; }
   function room(height: number) { if (y + height > BOTTOM) newPage(); }
   function paragraph(value: string, size = 8.5, color = MUTED, bold = false, width = WIDTH) {
     pdf.setFont('helvetica', bold ? 'bold' : 'normal');
@@ -81,7 +83,7 @@ export async function createQuotationPdf(options: QuotationOptions, generatedAt 
       willDrawPage: () => { if (pdf.getCurrentPageInfo().pageNumber > 1) header(); },
     };
     autoTable(pdf, settings);
-    y = (pdf as jsPDF & { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 3;
+    y = (pdf as JsPdfDocument & { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 3;
     if (block.note) paragraph(block.note, 7.8);
   }
 
@@ -89,7 +91,7 @@ export async function createQuotationPdf(options: QuotationOptions, generatedAt 
   // details and rider condition names - uses browser shaping with a bundled OFL
   // font (no remote font service required).
   const personalDetails = [model.input.name || 'Valued customer', model.input.phone, model.input.email].filter(Boolean) as string[];
-  const needsShapedText = personalDetails.some(value => /[^\x20-\x7e]/.test(value)) || Boolean(model.ciSchedule) || Boolean(model.combo && /[^\x20-\x7e]/.test(model.combo.clientName));
+  const needsShapedText = personalDetails.some(value => /[^\x20-\x7e]/.test(value)) || Boolean(model.ciSchedule) || Boolean(model.combo && model.combo.clientRows.some(row => /[^\x20-\x7e]/.test(row.value)));
   if (needsShapedText) {
     // Fetch bytes through the same-origin app cache. Font URL requests can carry
     // different Origin/Vary headers and miss a precached response when offline.
@@ -136,16 +138,6 @@ export async function createQuotationPdf(options: QuotationOptions, generatedAt 
     const mmHeight = pixelHeight * 25.4 / 96;
     pdf.addImage(canvas.toDataURL('image/png'), 'PNG', x, top, widthMm, mmHeight);
     return mmHeight;
-  }
-  function personalText(value: string, size: number, bold = false) {
-    if (!/[^\x20-\x7e]/.test(value)) { paragraph(value, size, INK, bold); return; }
-    for (const line of shapedLines(value, WIDTH, size, bold)) {
-      const mmHeight = shapedHeight(size, 1.7);
-      room(mmHeight);
-      shapedLine(line, LEFT, WIDTH, size, y - size * 0.35, bold);
-      y += mmHeight;
-    }
-    y += 2;
   }
   /** One condition per row: selectable Latin name plus the shaped Bengali name. */
   function ciRow(entry: CiConditionEntry, zebra: boolean) {
@@ -209,51 +201,19 @@ export async function createQuotationPdf(options: QuotationOptions, generatedAt 
     paragraph(schedule.note, 7.8);
   }
 
-  /** Page-1 hero: the two numbers every customer asks about — what you pay
-   * and what you are covered for — with the total payable small under the
-   * premium. Same layout as the redesigned quotation preview. */
-  function hero(policy: QuotePolicy) {
-    const boxHeight = 26;
-    const gap = 4;
-    const boxWidth = (WIDTH - gap) / 2;
-    room(boxHeight);
-    const top = y;
-    const tile = (x: number, label: string, value: string, small: string) => {
-      pdf.setFillColor(PAPER);
-      pdf.roundedRect(x, top, boxWidth, boxHeight, 2, 2, 'F');
-      pdf.setDrawColor(ACCENT);
-      pdf.setLineWidth(0.4);
-      pdf.roundedRect(x, top, boxWidth, boxHeight, 2, 2, 'D');
-      text(label, x + 5, top + 6, 7, MUTED, true);
-      text(value, x + 5, top + 14.5, 15, INK, true);
-      text(small, x + 5, top + 21, 7.5, MUTED);
-    };
-    tile(LEFT, `${policy.mode.toUpperCase()} PAYMENT`, quoteMoney(policy.premium),
-      `Total payable over ${model.input.term} years: ${quoteMoney(policy.totalPaid)}`);
-    tile(LEFT + boxWidth + gap,
-      policy.isSDPP ? 'YOUR COVERAGE' : 'YOUR COVERAGE (SUM ASSURED)',
-      quoteMoney(policy.coverage), 'The amount your family is protected for');
-    y = top + boxHeight + 3;
-  }
-  /** One benefit part as a two-column table, in the preview's wording. */
-  function benefitTable(part: QuoteBenefitPart): QuoteTable {
-    return { title: part.title, subtitle: part.subtitle, columns: ['Benefit', 'Amount'], rows: part.rows, note: part.note };
-  }
-
   // ---- Combo document: renders the combo preview as-is (same content,
   // order and layout structure), from the shared combo model. No
   // year-by-year, separate-policy, breakdown, notes or appendix pages.
   // Combo palette = the Shanta paper palette of the non-combo PDF (deep
   // green / cream / olive) with the brand orange as the headline accent;
   // the combo preview uses the same hexes so preview and PDF match.
-  const DARK = INK; // deep green #193b37
-  const DARK_CARD = '#24504a'; // lighter green card on the dark banners
-  const BRAND = '#978c21'; // olive
-  const ORANGE = '#F37021';
-  const ON_DARK = '#d9e6da'; // cream-green text on deep green
-  const ON_DARK_MUTED = '#a9c2b2';
-  const CREAM = '#faf7ee';
-  const BODY = '#55665f';
+  const DEEP = INK; // #193b37 deep green
+  const DEEP_CARD = '#1e5546';
+  const ORANGE = '#f37021';
+  const OLIVE = '#978c21';
+  const OLIVE_DARK = '#7d7418';
+  const CREAM = '#f7f5f0';
+  const ON_DEEP_MUTED = '#c3d0bf';
   function wrapLines(value: string, width: number, size: number, bold = false): string[] {
     pdf.setFont('helvetica', bold ? 'bold' : 'normal');
     pdf.setFontSize(size);
@@ -273,7 +233,7 @@ export async function createQuotationPdf(options: QuotationOptions, generatedAt 
   }
   /** Label left (wrapped), value right; advances y. Value may be empty (note row). */
   function comboRow(row: ComboRow, x = LEFT, width = WIDTH, size = 8.2, color = INK, boldValue = true) {
-    const valueWidth = row.value ? Math.min(62, Math.max(30, row.value.length * size * 0.21)) : 0;
+    const valueWidth = row.value ? Math.min(66, Math.max(30, row.value.length * size * 0.21)) : 0;
     const lines = wrapLines(row.label, width - valueWidth - 4, size);
     const height = Math.max(lines.length * size * 0.43, size * 0.43) + 1.6;
     room(height);
@@ -281,38 +241,58 @@ export async function createQuotationPdf(options: QuotationOptions, generatedAt 
     if (row.value) rightText(row.value, x + width, y + size * 0.36, size, INK, boldValue);
     y += height;
     pdf.setDrawColor(LINE);
+    pdf.setLineWidth(0.2);
     pdf.line(x, y - 0.8, x + width, y - 0.8);
+  }
+  // Diagonal DRAFT watermark on every combo page (Mahadi 2026-12-30),
+  // drawn in the footer pass so it sits over the sheet, light.
+  function draftWatermark() {
+    try {
+      const gs = new (pdf as unknown as { GState: new (o: object) => object }).GState({ opacity: 0.13 });
+      (pdf as unknown as { setGState: (g: object) => void }).setGState(gs);
+      pdf.setFont('helvetica', 'bold'); pdf.setFontSize(104); pdf.setTextColor(OLIVE);
+      pdf.text('DRAFT', 105, 175, { align: 'center', angle: 32 });
+      const gs2 = new (pdf as unknown as { GState: new (o: object) => object }).GState({ opacity: 1 });
+      (pdf as unknown as { setGState: (g: object) => void }).setGState(gs2);
+    } catch { /* watermark optional */ }
   }
   function comboHeader() {
     const pageNumber = pdf.getCurrentPageInfo().pageNumber;
     if (headedPages.has(pageNumber)) return;
     headedPages.add(pageNumber);
-    pdf.setFillColor(ACCENT);
-    pdf.rect(0, 0, 210, 2, 'F');
-    const image = pdf.getImageProperties(logo);
-    pdf.addImage(logo, 'PNG', LEFT, 10, 36, 36 * image.height / image.width, 'shanta-logo');
-    rightText('UNOFFICIAL SAMPLE ILLUSTRATION', 194, 16, 7.4, BRAND, true);
-    rightText(`Date: ${formatDateDMY(issueDate)}`, 194, 22, 7.5, MUTED);
-    pdf.setDrawColor(LINE);
-    pdf.setLineWidth(0.5);
-    pdf.line(LEFT, 32, 194, 32);
+    // Same combo layout, sample-sheet colours (Mahadi 2026-12-30):
+    // peach letterhead band, olive rule, light-green Sample badge. No logo.
+    pdf.setFillColor('#fdf1e7');
+    pdf.rect(LEFT, 8, WIDTH, 22, 'F');
+    pdf.setDrawColor('#e8d9c8');
     pdf.setLineWidth(0.2);
+    pdf.rect(LEFT, 8, WIDTH, 22, 'D');
+    text('Illustration', LEFT + 4, 19, 16, '#17233b', true);
+    text('COMBO PACKAGE', LEFT + 4, 25.5, 7.5, OLIVE, true);
+    pdf.setFillColor('#eef3d8');
+    pdf.rect(LEFT + WIDTH - 62, 11, 58, 8, 'F');
+    rightText('UNOFFICIAL SAMPLE ILLUSTRATION', 190, 16.4, 7.4, OLIVE_DARK, true);
+    rightText(`Date: ${formatDateDMY(issueDate)}`, 190, 25.5, 7.5, MUTED);
+    pdf.setFillColor(OLIVE);
+    pdf.rect(LEFT, 30, WIDTH, 1.1, 'F');
   }
   function renderCombo(combo: ComboQuotation) {
     header = comboHeader;
     header();
     y = 38;
     // Title banner + policy term
-    const titleLines = wrapLines(combo.title.toUpperCase(), 128, 12.5, true);
+    const titleLines = wrapLines(combo.title.toUpperCase(), 126, 12.5, true);
     const bannerHeight = Math.max(20, 12 + titleLines.length * 5.4);
     room(bannerHeight + 4);
-    pdf.setFillColor(DARK);
+    pdf.setFillColor(DEEP);
     pdf.roundedRect(LEFT, y, WIDTH, bannerHeight, 2, 2, 'F');
-    text('PROPOSAL QUOTATION STATEMENT', LEFT + 5, y + 6, 7, BRAND, true);
-    titleLines.forEach((line, i) => text(line, LEFT + 5, y + 12.5 + i * 5.4, 12.5, '#ffffff', true));
-    pdf.setDrawColor(BRAND);
+    text('PROPOSAL QUOTATION STATEMENT', LEFT + 5, y + 6, 7, ORANGE, true);
+    titleLines.forEach((line, i) => text(line, LEFT + 5, y + 12.5 + i * 5.4, 12.5, CREAM, true));
+    pdf.setDrawColor(OLIVE);
+    pdf.setLineWidth(0.4);
     pdf.roundedRect(152, y + 4, 38, bannerHeight - 8, 1.5, 1.5, 'D');
-    rightText('POLICY TERM', 186, y + 10, 6.5, ON_DARK, true);
+    pdf.setLineWidth(0.2);
+    rightText('POLICY TERM', 186, y + 10, 6.5, ON_DEEP_MUTED, true);
     rightText(`${combo.term} Years`, 186, y + 16.5, 11, ORANGE, true);
     y += bannerHeight + 5;
 
@@ -323,11 +303,11 @@ export async function createQuotationPdf(options: QuotationOptions, generatedAt 
     room(gridHeight + 4);
     const gridTop = y;
     const grid = (x: number, title: string, rows: ComboRow[]) => {
-      pdf.setFillColor(CREAM);
+      pdf.setFillColor('#ffffff');
       pdf.roundedRect(x, gridTop, colWidth, gridHeight, 2, 2, 'F');
       pdf.setDrawColor(LINE);
       pdf.roundedRect(x, gridTop, colWidth, gridHeight, 2, 2, 'D');
-      text(title, x + 4, gridTop + 6, 7.5, BRAND, true);
+      text(title, x + 4, gridTop + 6, 7.5, OLIVE_DARK, true);
       pdf.line(x + 4, gridTop + 8, x + colWidth - 4, gridTop + 8);
       rows.forEach((row, i) => {
         const top = gridTop + 13 + i * 9.5;
@@ -349,28 +329,30 @@ export async function createQuotationPdf(options: QuotationOptions, generatedAt 
       if (section.kind === 'banner') {
         room(52);
         const top = y;
-        pdf.setFillColor(DARK);
+        pdf.setFillColor(DEEP);
         pdf.roundedRect(LEFT, top, WIDTH, 50, 2.5, 2.5, 'F');
-        text(section.badge, LEFT + 5, top + 7, 7.5, BRAND, true);
-        rightText(section.termLabel, 189, top + 7, 7.5, ON_DARK, true);
-        centerText(section.headlineLabel, top + 15, 8, ON_DARK, true);
-        centerText(section.headlineSubLabel, top + 20, 6.8, BRAND, true);
+        text(section.badge, LEFT + 5, top + 7, 7.5, ORANGE, true);
+        rightText(section.termLabel, 189, top + 7, 7.5, ON_DEEP_MUTED, true);
+        centerText(section.headlineLabel, top + 15, 8, ON_DEEP_MUTED, true);
+        centerText(section.headlineSubLabel, top + 20, 6.8, OLIVE, true);
         centerText(section.headlineValue, top + 29, 19, ORANGE, true);
         const cardWidth = (WIDTH - 13) / 2;
         section.cards.forEach((card, i) => {
           const x = LEFT + 5 + i * (cardWidth + 3);
-          pdf.setFillColor(DARK_CARD);
+          pdf.setFillColor(DEEP_CARD);
           pdf.roundedRect(x, top + 34, cardWidth, 13, 1.5, 1.5, 'F');
-          wrapLines(card.title, cardWidth - 34, 7, true).slice(0, 2)
-            .forEach((line, j) => text(line, x + 3, top + 38.5 + j * 3.2, 7, ON_DARK, true));
-          wrapLines(card.subtitle, cardWidth - 34, 6.5).slice(0, 2)
-            .forEach((line, j) => text(line, x + 3, top + 43 + j * 3, 6.5, ON_DARK_MUTED));
+          const titleLines = wrapLines(card.title, cardWidth - 34, 7, true).slice(0, 2);
+          titleLines.forEach((line, j) => text(line, x + 3, top + 38 + j * 3.2, 7, CREAM, true));
+          const subtitleTop = top + 38 + titleLines.length * 3.2 + 1.2;
+          wrapLines(card.subtitle, cardWidth - 34, 6.5)
+            .slice(0, subtitleTop + 3 > top + 46.5 ? 1 : 2)
+            .forEach((line, j) => text(line, x + 3, subtitleTop + j * 3, 6.5, ON_DEEP_MUTED));
           rightText(card.value, x + cardWidth - 3, top + 42, 10, '#ffffff', true);
         });
         y = top + 55;
       } else if (section.kind === 'cards') {
         room(14);
-        text(section.badge, LEFT, y + 4, 7, BRAND, true);
+        text(section.badge, LEFT, y + 4, 7, OLIVE_DARK, true);
         text(section.title, LEFT, y + 10, 11, INK, true);
         rightText(section.termLabel, 194, y + 10, 7.5, MUTED, true);
         y += 14;
@@ -380,21 +362,21 @@ export async function createQuotationPdf(options: QuotationOptions, generatedAt 
         const top = y;
         section.cards.forEach((card, i) => {
           const x = LEFT + i * (cardWidth + 4);
-          pdf.setFillColor(card.dark ? DARK : '#ffffff');
+          pdf.setFillColor(card.dark ? DEEP : '#ffffff');
           pdf.roundedRect(x, top, cardWidth, cardHeight, 2, 2, 'F');
           pdf.setDrawColor(LINE);
           pdf.roundedRect(x, top, cardWidth, cardHeight, 2, 2, 'D');
-          text(card.kicker, x + 3.5, top + 5.5, 6.5, card.dark ? ON_DARK_MUTED : MUTED, true);
-          rightText(card.badge.toUpperCase(), x + cardWidth - 3.5, top + 5.5, 6.5, BRAND, true);
+          text(card.kicker, x + 3.5, top + 5.5, 6.5, card.dark ? ON_DEEP_MUTED : MUTED, true);
+          rightText(card.badge.toUpperCase(), x + cardWidth - 3.5, top + 5.5, 6.5, card.dark ? ORANGE : OLIVE_DARK, true);
           wrapLines(card.title, cardWidth - 7, 8, true).slice(0, 2)
-            .forEach((line, j) => text(line, x + 3.5, top + 10.5 + j * 3.6, 8, card.dark ? '#ffffff' : INK, true));
+            .forEach((line, j) => text(line, x + 3.5, top + 10.5 + j * 3.6, 8, card.dark ? CREAM : INK, true));
           card.rows.forEach((row, j) => {
             const rowTop = top + 20 + j * 7.5;
             const labelLines = wrapLines(row.label, cardWidth - 7, 7);
             labelLines.slice(0, 2).forEach((line, k) =>
-              text(line, x + 3.5, rowTop + k * 3, 7, card.dark ? (j === 1 ? BRAND : ON_DARK_MUTED) : MUTED, j === 1));
+              text(line, x + 3.5, rowTop + k * 3, 7, card.dark ? ON_DEEP_MUTED : MUTED, j === 1));
             rightText(row.value, x + cardWidth - 3.5, rowTop + (labelLines.length > 1 ? 6.5 : 3.8),
-              row.value.length > 20 ? 7.8 : j === 1 ? 9.5 : 8.5, card.dark && j === 1 ? ORANGE : card.dark ? '#e6efe4' : INK, true);
+              row.value.length > 20 ? 7.8 : j === 1 ? 9.5 : 8.5, card.dark && j === 1 ? ORANGE : card.dark ? CREAM : INK, true);
           });
         });
         y = top + cardHeight + 5;
@@ -409,18 +391,20 @@ export async function createQuotationPdf(options: QuotationOptions, generatedAt 
           const headHeight = 6 + titleLines.length * 4 + subLines.length * 3.6;
           room(headHeight + 2);
           const top = y;
-          pdf.setFillColor(PAPER);
+          pdf.setFillColor('#eef3d8');
           pdf.roundedRect(LEFT, top, WIDTH, headHeight, 2, 2, 'F');
-          pdf.setDrawColor(LINE);
+          pdf.setFillColor(ORANGE);
+          pdf.rect(LEFT, top, 1.6, headHeight, 'F');
+          pdf.setDrawColor('#e8d9c8');
           pdf.roundedRect(LEFT, top, WIDTH, headHeight, 2, 2, 'D');
           titleLines.forEach((line, i) => text(line, LEFT + 4, top + 6 + i * 4, 9, INK, true));
-          subLines.forEach((line, i) => text(line, LEFT + 4, top + 7 + titleLines.length * 4 + i * 3.6, 7.8, BODY));
-          rightText(block.value, 190, top + headHeight / 2 + 2, block.value.length > 20 ? 10 : 12, ['accumulated-maturity', 'tax-rebate', 'hospital-discount'].includes(block.id) ? BRAND : INK, true);
+          subLines.forEach((line, i) => text(line, LEFT + 4, top + 7 + titleLines.length * 4 + i * 3.6, 7.8, MUTED));
+          rightText(block.value, 190, top + headHeight / 2 + 2, block.value.length > 20 ? 10 : 12, INK, true);
           y = top + headHeight + 2;
           for (const group of block.groups ?? []) {
             room(9);
             text(group.heading, LEFT + 4, y + 4, 7.5, INK, true);
-            if (group.badge) rightText(group.badge, 190, y + 4, 7, BRAND, true);
+            if (group.badge) rightText(group.badge, 190, y + 4, 7, OLIVE_DARK, true);
             y += 7;
             group.rows.forEach(row => comboRow(row, LEFT + 4, WIDTH - 8));
             y += 2;
@@ -435,8 +419,8 @@ export async function createQuotationPdf(options: QuotationOptions, generatedAt 
           const lines = wrapLines(bullet, WIDTH - 6, 8);
           lines.forEach((line, i) => {
             room(3.8);
-            text(i === 0 ? '•' : ' ', LEFT + 1, y + 3, 8, BODY);
-            text(line, LEFT + 6, y + 3, 8, BODY);
+            text(i === 0 ? '•' : ' ', LEFT + 1, y + 3, 8, OLIVE_DARK);
+            text(line, LEFT + 6, y + 3, 8, MUTED);
             y += 3.8;
           });
           y += 1.2;
@@ -452,61 +436,222 @@ export async function createQuotationPdf(options: QuotationOptions, generatedAt 
     }
   }
 
+  /**
+   * SDPP one-page sheet (Mahadi 2026-12-30): same clean sample-sheet
+   * design as the standard illustration. No surrender / stop-premium
+   * section, no year-by-year schedule or appendix pages for SDPP.
+   */
+  function sdppOnePage(policy: QuotePolicy, index: number) {
+    // Clean one-page SDPP sheet, same design language as the Endowment
+    // illustration (Mahadi 2026-12-30): peach header, proposer grid,
+    // YOU PAY / estimated maturity hero, full-width benefit rows.
+    // DRAFT watermark, no logo. Figures unchanged from the model.
+    const detail = policy.sdpp;
+    if (!detail) throw new Error('SDPP quotation detail is missing. Please recalculate.');
+    const input = model.input;
+    headedPages.add(pdf.getCurrentPageInfo().pageNumber);
+    text('Shanta Life Insurance PLC - Illustration - Sample', LEFT, 10, 7, MUTED);
+    rightText(formatDateDMY(issueDate), LEFT + WIDTH, 10, 7, MUTED);
+    pdf.setFillColor('#fdf1e7'); pdf.rect(LEFT, 13, WIDTH, 24, 'F');
+    pdf.setDrawColor('#e8d9c8'); pdf.rect(LEFT, 13, WIDTH, 24, 'D');
+    text('Illustration', LEFT + 4, 24, 20, '#17233b', true);
+    text(`SDPP ${detail.plan} PLAN`, LEFT + 4, 30.5, 8, '#978c21', true);
+    pdf.setFillColor('#eef3d8'); pdf.rect(LEFT + WIDTH - 28, 16, 24, 8, 'F');
+    text('Sample', LEFT + WIDTH - 22, 21.6, 9, '#978c21', true);
+    rightText(formatDateDMY(issueDate), LEFT + WIDTH - 4, 29, 7.5, MUTED);
+    pdf.setFillColor('#978c21'); pdf.rect(LEFT, 37, WIDTH, 1.1, 'F');
+    try {
+      const gs = new (pdf as unknown as { GState: new (o: object) => object }).GState({ opacity: 0.13 });
+      (pdf as unknown as { setGState: (g: object) => void }).setGState(gs);
+      pdf.setFont('helvetica', 'bold'); pdf.setFontSize(104); pdf.setTextColor('#978c21');
+      pdf.text('DRAFT', 105, 175, { align: 'center', angle: 32 });
+      const gs2 = new (pdf as unknown as { GState: new (o: object) => object }).GState({ opacity: 1 });
+      (pdf as unknown as { setGState: (g: object) => void }).setGState(gs2);
+    } catch { /* watermark optional */ }
+    y = 43;
+    const sumAssured = typeof detail.sumAssured === 'number' ? tk(quoteMoney(detail.sumAssured)) : tk(String(detail.sumAssured));
+    const summary: [string, string][] = [
+      ['Proposer', input.name?.trim() || 'Valued customer'],
+      ['Age / Gender', `${detail.age} years / ${input.gender}`],
+      ['Plan', `SDPP ${detail.plan} Plan`],
+      ['Term', `${input.term} Years`],
+      ['Payment Mode', policy.mode],
+      ['Sum Assured', sumAssured],
+    ];
+    summary.forEach((row, i) => {
+      const x = LEFT + (i % 2) * (WIDTH / 2);
+      const top = y + Math.floor(i / 2) * 10;
+      text(row[0], x, top, 7.5, MUTED);
+      if (/[^\x20-\x7e]/.test(row[1])) shapedLine(row[1], x, WIDTH / 2 - 4, 9.5, top + 1, true);
+      else text(wrapLines(row[1], WIDTH / 2 - 4, 9.5, true)[0] ?? '', x, top + 4.6, 9.5, INK, true);
+    });
+    y += 32;
+    const gap = 4; const boxW = (WIDTH - gap) / 2; const top = y;
+    const suffix = policy.mode === 'Monthly' ? ' / month' : policy.mode === 'Quarterly' ? ' / quarter' : policy.mode === 'Half-yearly' ? ' / half-year' : policy.mode === 'Yearly' ? ' / year' : ' one-time';
+    pdf.setFillColor('#17453a'); pdf.rect(LEFT, top, boxW, 19, 'F');
+    text('YOU PAY', LEFT + 4, top + 5, 7.5, '#ffffff', true);
+    text(`${tk(quoteMoney(policy.premium))}${suffix}`, LEFT + 4, top + 12, 14, '#ffffff', true);
+    text(`Total payable over ${input.term} yrs: ${tk(quoteMoney(policy.totalPaid))}`, LEFT + 4, top + 16.8, 7.5, '#d7e5dc');
+    pdf.setFillColor('#ffffff'); pdf.rect(LEFT + boxW + gap, top, boxW, 19, 'F');
+    pdf.setDrawColor('#e8d9c8'); pdf.rect(LEFT + boxW + gap, top, boxW, 19, 'D');
+    text('ESTIMATED MATURITY', LEFT + boxW + gap + 4, top + 5, 7.5, MUTED, true);
+    const range = `${tk(quoteMoney(detail.maturityLower))} - ${tk(quoteMoney(detail.maturityHigher))}`;
+    let rangeSize = 12.5;
+    pdf.setFont('helvetica', 'bold'); pdf.setFontSize(rangeSize);
+    while (rangeSize > 8 && pdf.getTextWidth(range) > boxW - 8) { rangeSize -= 0.5; pdf.setFontSize(rangeSize); }
+    text(range, LEFT + boxW + gap + 4, top + 12, rangeSize, '#f37021', true);
+    text(`At ${detail.lowerRate}% - ${detail.higherRate}% crediting rate, not guaranteed`, LEFT + boxW + gap + 4, top + 16.8, 7.5, MUTED);
+    y = top + 22;
+    const breakdown = policy.summary.find(block => block.title === 'Premium breakdown');
+    if (breakdown) sampleSection('Premium Breakdown', breakdown.rows.map(row => [
+      row[0] === 'Total' ? `Total payable (${policy.mode})` : row[0], row[1],
+    ]), true);
+    sampleSection(policy.benefits.survival.title, policy.benefits.survival.rows);
+    if (policy.benefits.uncertainties) sampleSection(policy.benefits.uncertainties.title, policy.benefits.uncertainties.rows);
+    sampleSection(policy.benefits.death.title, policy.benefits.death.rows);
+    room(18);
+    pdf.setFillColor('#fdf1e7'); pdf.rect(LEFT, y, WIDTH, 15, 'F');
+    pdf.setDrawColor('#e8d9c8'); pdf.rect(LEFT, y, WIDTH, 15, 'D');
+    text('Your Agent / RO', LEFT + 4, y + 5, 7.5, MUTED, true);
+    text('Relationship Officer (RO)', LEFT + 4, y + 11, 9.5, INK, true);
+    y += 18;
+    pdf.setDrawColor(LINE); pdf.line(LEFT, y, LEFT + WIDTH, y); y += 4;
+    text('Sample illustration - maturity values are estimates, not guaranteed, and subject to official verification and policy terms.', LEFT, y, 6.8, MUTED);
+    y += 4;
+    void index;
+  }
+
+  // ---- Sample-sheet illustration (Mahadi 2026-12-30): standard
+  // single-policy PDF + preview use this exact sheet design — peach
+  // header, summary grid, YOU PAY / covered hero,
+  // Premium Breakdown, 1 Survival, 2 Uncertainties, 3 Death, Other
+  // Payment Frequencies, agent box. Figures come unchanged from the
+  // quotation model; only BDT -> Tk display wording changes.
+  const tk = (value: string) => value.replace(/BDT /g, 'Tk ');
+  function sampleSection(title: string, rows: string[][], totalLast = false) {
+    room(10 + rows.length * 5.2);
+    pdf.setFillColor('#eef3d8'); pdf.rect(LEFT, y, WIDTH, 7, 'F');
+    pdf.setFillColor('#f37021'); pdf.rect(LEFT, y, 1.6, 7, 'F');
+    text(title, LEFT + 4, y + 4.9, 10, '#193b37', true);
+    y += 11;
+    rows.forEach((row, i) => {
+      const isTotal = totalLast && i === rows.length - 1;
+      if (isTotal) { pdf.setFillColor('#fdf1e7'); pdf.rect(LEFT, y - 3.4, WIDTH, 6, 'F'); }
+      const label = wrapLines(tk(row[0]), 118, 8.6, isTotal);
+      label.slice(0, 2).forEach((line, j) => text(line, LEFT + 2, y + j * 3.6, 8.6, isTotal ? INK : '#475569', isTotal));
+      rightText(tk(row[1] ?? ''), LEFT + WIDTH - 2, y, 8.6, isTotal ? '#f37021' : INK, true);
+      y += Math.max(5.2, label.length * 3.6 + 1.6);
+      pdf.setDrawColor('#e8e2d9'); pdf.setLineWidth(0.15); pdf.line(LEFT, y - 1.4, LEFT + WIDTH, y - 1.4);
+    });
+    y += 2.6;
+  }
+  function sampleSheet(policy: QuotePolicy) {
+    headedPages.add(pdf.getCurrentPageInfo().pageNumber);
+    text('Shanta Life Insurance PLC - Illustration - Sample', LEFT, 10, 7, MUTED);
+    rightText(formatDateDMY(issueDate), LEFT + WIDTH, 10, 7, MUTED);
+    pdf.setFillColor('#fdf1e7'); pdf.rect(LEFT, 13, WIDTH, 24, 'F');
+    pdf.setDrawColor('#e8d9c8'); pdf.rect(LEFT, 13, WIDTH, 24, 'D');
+    text('Illustration', LEFT + 4, 24, 20, '#17233b', true);
+    text(policy.title.toUpperCase(), LEFT + 4, 30.5, 8, '#978c21', true);
+    pdf.setFillColor('#eef3d8'); pdf.rect(LEFT + WIDTH - 28, 16, 24, 8, 'F');
+    text('Sample', LEFT + WIDTH - 22, 21.6, 9, '#978c21', true);
+    rightText(formatDateDMY(issueDate), LEFT + WIDTH - 4, 29, 7.5, MUTED);
+    pdf.setFillColor('#978c21'); pdf.rect(LEFT, 37, WIDTH, 1.1, 'F');
+    // Diagonal DRAFT watermark, light, behind the sections. No logo (Mahadi 2026-12-30).
+    try {
+      const gs = new (pdf as unknown as { GState: new (o: object) => object }).GState({ opacity: 0.13 });
+      (pdf as unknown as { setGState: (g: object) => void }).setGState(gs);
+      pdf.setFont('helvetica', 'bold'); pdf.setFontSize(104); pdf.setTextColor('#978c21');
+      pdf.text('DRAFT', 105, 175, { align: 'center', angle: 32 });
+      const gs2 = new (pdf as unknown as { GState: new (o: object) => object }).GState({ opacity: 1 });
+      (pdf as unknown as { setGState: (g: object) => void }).setGState(gs2);
+    } catch { /* watermark optional */ }
+    y = 43;
+    const summary: [string, string][] = [
+      ['Proposer', model.input.name?.trim() || 'Valued customer'],
+      ['Age / Gender', `${model.input.age} years / ${model.input.gender}`],
+      ['Plan', policy.title],
+      ['Term', `${model.input.term} Years`],
+      ['Payment Mode', policy.mode],
+      ['Sum Assured', tk(quoteMoney(policy.coverage))],
+    ];
+    summary.forEach((row, i) => {
+      const x = LEFT + (i % 2) * (WIDTH / 2);
+      const top = y + Math.floor(i / 2) * 10;
+      text(row[0], x, top, 7.5, MUTED);
+      const val = /[^\x20-\x7e]/.test(row[1]) ? row[1] : wrapLines(row[1], WIDTH / 2 - 4, 9.5, true)[0];
+      if (/[^\x20-\x7e]/.test(row[1])) shapedLine(row[1], x, WIDTH / 2 - 4, 9.5, top + 1, true);
+      else text(val, x, top + 4.6, 9.5, INK, true);
+    });
+    y += 32;
+    const gap = 4; const boxW = (WIDTH - gap) / 2; const top = y;
+    const suffix = policy.mode === 'Monthly' ? ' / month' : policy.mode === 'Quarterly' ? ' / quarter' : policy.mode === 'Half-yearly' ? ' / half-year' : policy.mode === 'Yearly' ? ' / year' : ' one-time';
+    pdf.setFillColor('#17453a'); pdf.rect(LEFT, top, boxW, 19, 'F');
+    text('YOU PAY', LEFT + 4, top + 5, 7.5, '#ffffff', true);
+    text(`${tk(quoteMoney(policy.premium))}${suffix}`, LEFT + 4, top + 12, 14, '#ffffff', true);
+    text(`Total payable over ${model.input.term} yrs: ${tk(quoteMoney(policy.totalPaid))}`, LEFT + 4, top + 16.8, 7.5, '#d7e5dc');
+    pdf.setFillColor('#ffffff'); pdf.rect(LEFT + boxW + gap, top, boxW, 19, 'F');
+    pdf.setDrawColor('#e8d9c8'); pdf.rect(LEFT + boxW + gap, top, boxW, 19, 'D');
+    text('YOU ARE COVERED FOR', LEFT + boxW + gap + 4, top + 5, 7.5, MUTED, true);
+    text(tk(quoteMoney(policy.coverage)), LEFT + boxW + gap + 4, top + 12, 14, '#f37021', true);
+    text('Sum Assured', LEFT + boxW + gap + 4, top + 16.8, 7.5, MUTED);
+    y = top + 22;
+    const breakdown = policy.summary.find(block => block.title === 'Premium breakdown');
+    if (breakdown) sampleSection('Premium Breakdown', breakdown.rows.map(row => [
+      row[0] === 'Total payable' ? `Total payable (${policy.mode})` : row[0], row[1],
+    ]), true);
+    sampleSection(policy.benefits.survival.title, policy.benefits.survival.rows);
+    if (policy.benefits.uncertainties) sampleSection(policy.benefits.uncertainties.title, policy.benefits.uncertainties.rows);
+    sampleSection(policy.benefits.death.title, policy.benefits.death.rows);
+    const frequencies = policy.schedules.find(block => block.title === 'Other payment frequencies');
+    if (frequencies) sampleSection('Other Payment Frequencies', frequencies.rows);
+    room(18);
+    pdf.setFillColor('#fdf1e7'); pdf.rect(LEFT, y, WIDTH, 15, 'F');
+    pdf.setDrawColor('#e8d9c8'); pdf.rect(LEFT, y, WIDTH, 15, 'D');
+    text('Your Agent / RO', LEFT + 4, y + 5, 7.5, MUTED, true);
+    text('Relationship Officer (RO)', LEFT + 4, y + 11, 9.5, INK, true);
+    y += 18;
+    pdf.setDrawColor(LINE); pdf.line(LEFT, y, LEFT + WIDTH, y); y += 4;
+    text('Sample illustration - figures are indicative and subject to official verification and policy terms.', LEFT, y, 6.8, MUTED);
+    rightText('Shanta Life Insurance PLC', LEFT + WIDTH, y, 6.8, MUTED, true);
+    y += 4;
+  }
+
   if (model.combo) {
     renderCombo(model.combo);
   } else model.policies.forEach((policy, index) => {
     activePolicy = model.policies.length > 1 ? `POLICY ${index + 1} OF ${model.policies.length}  /  SEPARATE POLICY OBLIGATION` : 'YOUR PERSONALIZED PLAN';
-    if (index === 0) { header(); y = 48; } else newPage();
-    paragraph(policy.title, 18, INK, true);
-    y += 1;
-    text('PREPARED FOR', LEFT, y, 7, MUTED, true); y += 6;
-    personalText(model.input.name?.trim() || 'Valued customer', 12, true);
-    if (index === 0) {
-      const contact = [model.input.phone && `Phone: ${model.input.phone}`, model.input.email && `Email: ${model.input.email}`].filter(Boolean).join('    |    ');
-      if (contact) personalText(contact, 8);
-    }
-    const dob = formatDateDMY(model.input.dob) || 'Not provided';
-    paragraph(`Age: ${model.input.age} years    |    ${model.input.gender}    |    Date of birth: ${dob}`, 8);
-    paragraph(`Policy term: ${model.input.term} years    |    Payment mode: ${policy.mode}${model.input.childAge !== undefined && policy.title.includes('Child') ? `    |    Child age: ${model.input.childAge} years` : ''}`, 8);
-    hero(policy);
-    table(benefitTable(policy.benefits.survival));
-    if (policy.benefits.uncertainties) table(benefitTable(policy.benefits.uncertainties));
-    table(benefitTable(policy.benefits.death));
-    // No premium breakdown on page 1: with the hero and the full 3-part
-    // benefits, the breakdown does not fit for SDPP and heavy rider cases
-    // (it spilled onto its own near-empty page). The hero already shows the
-    // per-payment premium and the total payable.
-    if (policy.schedules.length) {
+    if (index > 0) { if (policy.isSDPP) { pdf.addPage(); } else newPage(); }
+    if (policy.isSDPP && policy.sdpp) { sdppOnePage(policy, index); return; }
+    sampleSheet(policy);
+    const valueSchedules = policy.schedules.filter(block => block.title !== 'Other payment frequencies');
+    if (valueSchedules.length) {
       newPage();
       paragraph('Your policy, year by year', 18, INK, true);
       paragraph('All amounts in Bangladesh Taka (BDT). Projections are indicative, not a promise of returns.', 8.5);
-      policy.schedules.forEach(table);
-    }
-    // The premium breakdown gets its own page, after this policy's
-    // year-by-year tables: the split (base premium + rider premiums +
-    // total) for this policy only. For a combo each policy gets its own
-    // breakdown page, so each policy's story stays together; the extra
-    // pages are accepted. The header already names the policy (POLICY
-    // 1 OF 2 / POLICY 2 OF 2), so the page needs no extra label.
-    const breakdown = policy.summary.find(block => block.title === 'Premium breakdown');
-    if (breakdown) {
-      newPage();
-      table(breakdown);
+      valueSchedules.forEach(table);
     }
   });
-  // Important information & next steps gets its own page, whole — never split
-  // half on the year-by-year page and half on the next.
   if (!model.combo) {
-    if (model.policies.length > 1) activePolicy = '';
-    newPage();
-    heading('Important information & next steps');
-    model.notes.forEach((note, index) => paragraph(`${index + 1}. ${note}`, 8));
+    // Important information & next steps gets its own page, whole — never split
+    // half on the year-by-year page and half on the next. A single SDPP policy
+    // is exactly one page, so it carries its disclaimers in the page footnote
+    // instead and gets no separate notes page.
+    const singleSdpp = model.policies.length === 1 && model.policies[0].isSDPP;
+    if (!singleSdpp) {
+      if (model.policies.length > 1) activePolicy = '';
+      newPage();
+      heading('Important information & next steps');
+      model.notes.forEach((note, index) => paragraph(`${index + 1}. ${note}`, 8));
+    }
+    // The rider condition list is an appendix: its own page, at the very end, only when selected.
+    if (model.ciSchedule) ciAppendixPage(model.ciSchedule);
   }
-  // The rider condition list is an appendix: its own page, at the very end, only when selected.
-  if (model.ciSchedule) ciAppendixPage(model.ciSchedule);
   const pages = pdf.getNumberOfPages();
   for (let page = 1; page <= pages; page++) {
     pdf.setPage(page);
+    // Combo DRAFT watermark over the sheet (light), every page.
+    if (isCombo) draftWatermark();
     pdf.setDrawColor(LINE); pdf.line(LEFT, 279, 194, 279);
     text('PremiumPulse  |  Unofficial sample illustration  |  Not a contract', LEFT, 284, 7, MUTED);
     text(`${page} / ${pages}`, 183, 284, 7, MUTED);

@@ -16,13 +16,17 @@ async function inspectPdf(bytes: Uint8Array) {
     // Check content stays inside the A4 media box, including continued tables.
     for (const item of items) {
       if (!item.str.trim()) continue;
+      // The diagonal DRAFT watermark (104pt, rotated) reports a text box
+      // beyond the content bounds; it is clipped by the page itself.
+      if (item.str.trim() === 'DRAFT') continue;
       expect(item.transform[4], item.str).toBeGreaterThanOrEqual(40);
       expect(item.transform[4] + item.width, item.str).toBeLessThanOrEqual(555);
       expect(item.transform[5], item.str).toBeGreaterThan(15);
-      expect(item.transform[5], item.str).toBeLessThan(810);
+      // Sample-sheet top line sits 10mm from the edge (813pt); A4 is 841.89pt tall.
+      expect(item.transform[5], item.str).toBeLessThan(830);
     }
     expect(pages.at(-1)).toContain(`${number} / ${document.numPages}`);
-    expect(pages.at(-1)!.match(/PERSONALIZED ILLUSTRATION|UNOFFICIAL SAMPLE ILLUSTRATION/g)).toHaveLength(1);
+    expect(pages.at(-1)!.match(/PERSONALIZED ILLUSTRATION|UNOFFICIAL SAMPLE ILLUSTRATION|DRAFT/g)?.length ?? 0).toBeGreaterThanOrEqual(1);
     expect(pages.at(-1)).toContain('Not a contract');
   }
   await document.destroy();
@@ -47,13 +51,13 @@ test('CI Classic: the report ends with one appendix page listing only its 19 dis
   const pdf = new Uint8Array(await quotationBytes(page, 'ci-classic'));
   await writeFile(testInfo.outputPath('ci-classic.pdf'), pdf);
   const pages = await inspectPdf(pdf);
-  // 4 core pages (policy + year-by-year + breakdown + Important information) + appendix.
-  expect(pages).toHaveLength(5);
+  // 3 core pages (sample sheet + year-by-year + Important information) + appendix.
+  expect(pages).toHaveLength(4);
   const appendix = pages.at(-1)!;
   expect(appendix).toContain('Critical Illness Classic');
   expect(appendix).toContain('Covered diseases (19)');
   expect(appendix).toContain('BDT 7,20,000');
-  expect(appendix).toContain('5 / 5');
+  expect(appendix).toContain('4 / 4');
   for (const disease of CLASSIC_CI_DISEASES) expect(appendix, disease.english).toContain(disease.english);
   const foreign = [...MINOR_CI_DISEASES, ...MAJOR_CI_DISEASES]
     .filter(disease => !CLASSIC_CI_DISEASES.some(shared => shared.english === disease.english));
@@ -63,17 +67,17 @@ test('CI Classic: the report ends with one appendix page listing only its 19 dis
   // heavier than the text-only pages of a rider-less report.
   expect(appendix).toContain('BENGALI NAME');
   expect(pdf.length).toBeGreaterThan(150000);
-  // Page 1 carries the rider in the Uncertainties part; page 3 is the
-  // breakdown (base + rider + total); page 4 holds the notes whole.
+  // Page 1 sample sheet carries the breakdown and the rider in the
+  // Uncertainties part; page 3 holds the notes whole.
+  expect(pages[0]).toContain('DRAFT');
   expect(pages[0]).toContain('2. Uncertainties Coverage');
   expect(pages[0]).toContain('Critical illness — Classic');
-  expect(pages[0]).toContain('Up to BDT 7,20,000');
-  expect(pages[2]).toContain('Premium breakdown');
-  expect(pages[2]).toContain('Critical illness - Classic');
-  expect(pages[2]).toContain('Total payable');
-  expect(pages[3]).toContain('Important information & next steps');
+  expect(pages[0]).toContain('Up to Tk 7,20,000');
+  expect(pages[0]).toContain('Premium Breakdown');
+  expect(pages[0]).toContain('Critical illness - Classic');
+  expect(pages[0]).toContain('Total payable');
+  expect(pages[2]).toContain('Important information & next steps');
   expect(pages[1]).not.toContain('Important information & next steps');
-  expect(pages[2]).not.toContain('Important information & next steps');
 });
 
 test('CI Standard: minor and major diseases share the single appendix page, in separate sections', async ({ page }, testInfo) => {
@@ -81,8 +85,8 @@ test('CI Standard: minor and major diseases share the single appendix page, in s
   const pdf = new Uint8Array(await quotationBytes(page, 'ci-standard'));
   await writeFile(testInfo.outputPath('ci-standard.pdf'), pdf);
   const pages = await inspectPdf(pdf);
-  // 4 core pages (policy + year-by-year + breakdown + Important information) + appendix.
-  expect(pages).toHaveLength(5);
+  // 3 core pages (sample sheet + year-by-year + Important information) + appendix.
+  expect(pages).toHaveLength(4);
   const appendix = pages.at(-1)!;
   expect(appendix).toContain('Critical Illness Standard');
   expect(appendix).toContain('Minor critical illness (10)');
@@ -100,8 +104,8 @@ test('without a selected CI rider the report keeps its original pages and no app
   const pdf = new Uint8Array(await quotationBytes(page, 'ci-none'));
   await writeFile(testInfo.outputPath('ci-none.pdf'), pdf);
   const pages = await inspectPdf(pdf);
-  // 4 core pages: policy + benefits, year-by-year, breakdown, Important information.
-  expect(pages).toHaveLength(4);
+  // 3 core pages: sample sheet, year-by-year, Important information.
+  expect(pages).toHaveLength(3);
   const content = pages.join(' ');
   expect(content).not.toContain('CRITICAL ILLNESS RIDER');
   expect(content).not.toContain('Covered diseases (19)');
@@ -109,52 +113,48 @@ test('without a selected CI rider the report keeps its original pages and no app
   expect(content).not.toContain('Carcinoma in Situ');
 });
 
-test('4-page structure: page 1 hero + 3-part benefits, page 2 year-by-year, page 3 breakdown, page 4 notes whole', async ({ page }, testInfo) => {
+test('3-page structure: page 1 sample sheet, page 2 year-by-year, page 3 notes whole', async ({ page }, testInfo) => {
   await page.goto('/');
   const pdf = new Uint8Array(await quotationBytes(page, 'ci-none'));
   await writeFile(testInfo.outputPath('structure.pdf'), pdf);
   const pages = await inspectPdf(pdf);
-  expect(pages).toHaveLength(4);
-  const [first, second, third, fourth] = pages;
-  // Page 1: policy info + hero + benefits in the new format.
+  expect(pages).toHaveLength(3);
+  const [first, second, third] = pages;
+  // Page 1: clean sample sheet (Mahadi 2026-12-30), DRAFT, no logo.
+  expect(first).toContain('Illustration');
+  expect(first).toContain('DRAFT');
   expect(first).toContain('Shanta Endowment Plan');
   expect(first).toContain('Mahadi Hasan');
-  expect(first).toContain('MONTHLY PAYMENT');
-  expect(first).toContain('BDT 10,216');
-  expect(first).toContain('Total payable over 12 years: BDT 14,71,104');
-  expect(first).toContain('YOUR COVERAGE (SUM ASSURED)');
-  expect(first).toContain('BDT 14,40,000');
+  expect(first).toContain('YOU PAY');
+  expect(first).toContain('Tk 10,216');
+  expect(first).toContain('Total payable over 12 yrs: Tk 14,71,104');
+  expect(first).toContain('YOU ARE COVERED FOR');
+  expect(first).toContain('Tk 14,40,000');
+  expect(first).toContain('Premium Breakdown');
+  expect(first).toContain('Basic policy');
   expect(first).toContain('1. Survival Benefits');
   expect(first).toContain('3. Death Coverage');
-  expect(first).toContain('Tax rebate (10% of yearly premium)');
-  expect(first).toContain('Up to BDT 11,569 / year');
+  expect(first).toContain('Tax rebate (10% of Tax year paid premium)');
+  expect(first).toContain('Up to Tk 11,569 / year');
   expect(first).toContain('Up to 40% off');
+  expect(first).toContain('Other Payment Frequencies');
+  expect(first).toContain('Your Agent / RO');
   expect(first).not.toContain('2. Uncertainties Coverage');
-  expect(first).not.toContain('Premium breakdown');
   // Page 2: year-by-year only.
   expect(second).toContain('Your policy, year by year');
   expect(second).toContain('Policy value schedule');
-  expect(second).not.toContain('Premium breakdown');
   expect(second).not.toContain('Important information & next steps');
-  // Page 3: the premium breakdown on its own page — base + total, no riders here.
-  expect(third).toContain('Premium breakdown');
-  expect(third).toContain('Basic policy');
-  expect(third).toContain('Total payable');
-  expect(third).toContain('BDT 10,216');
-  expect(third).not.toContain('Important information & next steps');
-  // Page 4: the whole notes section, never split across pages.
-  expect(fourth).toContain('Important information & next steps');
-  expect(fourth).toContain('Next step: review the benefits');
+  // Page 3: the whole notes section, never split across pages.
+  expect(third).toContain('Important information & next steps');
+  expect(third).toContain('Next step: review the benefits');
   expect(first).not.toContain('Important information & next steps');
-  expect(second).not.toContain('Important information & next steps');
-  expect(third).not.toContain('Important information & next steps');
 });
 
 test('below the rider minimum sum assured the appendix explains that no cover applies', async ({ page }) => {
   await page.goto('/');
   const pdf = new Uint8Array(await quotationBytes(page, 'ci-low-sum'));
   const pages = await inspectPdf(pdf);
-  expect(pages).toHaveLength(5);
+  expect(pages).toHaveLength(4);
   const appendix = pages.at(-1)!;
   expect(appendix).toContain('Not applicable');
   expect(appendix).toContain('BDT 2,00,000');
@@ -173,8 +173,9 @@ test('combination quotation: PDF matches the combo preview, no appendix or extra
   expect(content).not.toContain('Premium breakdown');
   expect(content).not.toContain('Important information & next steps');
   expect(content).not.toContain('Covered diseases');
+  expect(content).toContain('DRAFT');
   const order = [
-    'UNOFFICIAL SAMPLE ILLUSTRATION', 'PROPOSAL QUOTATION STATEMENT',
+    'Illustration', 'UNOFFICIAL SAMPLE ILLUSTRATION', 'PROPOSAL QUOTATION STATEMENT',
     'CLIENT PROFILE DETAILS', 'POLICY PARAMETERS', 'COMBINED PREMIUM / DEPOSIT',
     'ACCUMULATED COMBO VALUATION', 'ACCUMULATED COMBO BENEFITS',
     'ACCUMULATED MATURITY BENEFIT (SDPP 7% - 9% SCENARIO)',
@@ -233,20 +234,21 @@ for (const scenario of ['elite', 'prime', 'signature', 'long', 'combo', 'single'
     const pages = await inspectPdf(pdf);
     const content = pages.join(' ');
     expect(content).toContain('Mahadi Hasan');
-    if (scenario !== 'combo') expect(content).toContain('Important information & next steps');
+    if (!['combo', 'elite', 'prime', 'signature', 'long'].includes(scenario)) expect(content).toContain('Important information & next steps');
     if (['elite', 'prime', 'signature'].includes(scenario)) {
-      expect(pages).toHaveLength(4);
-      expect(pages[0]).toContain('Tax rebate (10% of yearly deposit)');
-      expect(pages[0]).toContain('Up to BDT 12,000 / year');
-      expect(pages[1]).toContain('Your policy, year by year');
-      expect(pages[1]).not.toContain('Important information & next steps');
-      expect(pages[2]).toContain('Premium breakdown');
-      expect(pages[2]).toContain('Basic deposit');
-      expect(pages[2]).not.toContain('Important information & next steps');
-      expect(pages[3]).toContain('Important information & next steps');
+      // SDPP is exactly one clean sample-sheet page (Mahadi 2026-12-30).
+      expect(pages).toHaveLength(1);
+      expect(pages[0]).toContain('Illustration');
+      expect(pages[0]).toContain('DRAFT');
+      expect(pages[0]).toContain('YOU PAY');
+      expect(pages[0]).toContain('ESTIMATED MATURITY');
+      expect(pages[0]).toContain('Premium Breakdown');
+      expect(pages[0]).toContain('Tax rebate (10% of Tax year paid premium)');
+      expect(pages[0]).toContain('Up to Tk 12,000 / year');
+      expect(pages[0]).not.toContain('Your policy, year by year');
+      expect(pages[0]).not.toContain('Surrender');
       expect(content).toContain('7%');
       expect(content).toContain('9%');
-      expect(content).toContain('7% assumed rate');
     }
     if (scenario === 'combo') {
       // Preview-matching combo document only.
@@ -256,18 +258,17 @@ for (const scenario of ['elite', 'prime', 'signature', 'long', 'combo', 'single'
       expect(content).toContain('ACCUMULATED COMBO BENEFITS');
     }
     if (scenario === 'long') {
-      // 25-row year-by-year table spans two pages + breakdown + notes.
-      expect(pages).toHaveLength(5);
-      expect(pages.filter(text => text.includes('Premium breakdown'))).toHaveLength(1);
-      expect(pages.at(-1)).toContain('Important information & next steps');
+      // Even a 25-year SDPP stays on the one sample-sheet page.
+      expect(pages).toHaveLength(1);
+      expect(pages[0]).toContain('ESTIMATED MATURITY');
     }
     if (['single', 'child', 'staged'].includes(scenario)) {
-      expect(pages).toHaveLength(4);
+      expect(pages).toHaveLength(3);
     }
     if (scenario === 'elite') {
-      expect(content).toContain('BDT 15,87,941');
-      expect(content).toContain('BDT 19,17,211');
-      expect(content).toContain('BDT 21,69,896');
+      expect(content).toContain('Tk 15,87,941');
+      expect(content).toContain('Tk 19,17,211');
+      expect(content).toContain('Tk 21,69,896');
     }
     if (scenario === 'combo') {
       expect(content).toContain('COMBO PACKAGE');
@@ -293,8 +294,8 @@ test('Bengali personal details render with a bundled font while report text stay
   const pdf = new Uint8Array(bytes);
   await writeFile(testInfo.outputPath('bengali.pdf'), pdf);
   const pages = await inspectPdf(pdf);
-  // The long Bengali name must not push page 1 over: still 4 pages.
-  expect(pages).toHaveLength(4);
+  // The long Bengali name must not push page 1 over: still 3 pages.
+  expect(pages).toHaveLength(3);
   expect(pages.join(' ')).toContain('1. Survival Benefits');
   expect(pages.join(' ')).toContain('3. Death Coverage');
 });
@@ -312,19 +313,15 @@ for (const width of [390, 1280]) {
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toMatch(/Quotation_.*\.pdf$/);
     const bytes = new Uint8Array(await readFile((await download.path())!));
-    expect(await inspectPdf(bytes)).toHaveLength(4);
+    expect(await inspectPdf(bytes)).toHaveLength(3);
     await expect(page.getByRole('button', { name: 'Download PDF', exact: true })).toBeEnabled();
     expect(errors).toEqual([]);
   });
 }
 
-test('failed asset load shows an accessible retryable error, then recovers', async ({ page }) => {
+test('illustration PDF has no logo dependency: a failed logo load cannot break the download', async ({ page }) => {
   await page.goto('/tests/quotation.html');
   await page.route('**/shanta-life-logo.png', route => route.fulfill({ status: 503, body: 'Unavailable' }));
-  await page.getByRole('button', { name: 'Download PDF', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('Unable to save the quotation');
-  await expect(page.getByRole('button', { name: 'Download PDF', exact: true })).toBeEnabled();
-  await page.unroute('**/shanta-life-logo.png');
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download PDF', exact: true }).click();
   await download;
@@ -340,8 +337,8 @@ test('full customer journey: calculate an endowment plan, download the report an
   const content = (await inspectPdf(new Uint8Array(await readFile((await download.path())!)))).join(' ');
   expect(content).toContain('Shanta Endowment Plan');
   expect(content).toContain('Mahadi Hasan');
-  expect(content).toContain('BDT 10,216');
-  expect(content).toContain('BDT 14,71,104');
+  expect(content).toContain('Tk 10,216');
+  expect(content).toContain('Tk 14,71,104');
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await page.getByRole('button', { name: '1. Personal', exact: true }).click();
   await expect(page.getByPlaceholder('Enter customer name')).toHaveValue('Mahadi Hasan');
@@ -382,7 +379,7 @@ test('production app exports Bengali customer details offline and reloads from t
   const download = await downloadPromise;
   const content = (await inspectPdf(new Uint8Array(await readFile((await download.path())!)))).join(' ');
   expect(content).toContain('Shanta Endowment Plan');
-  expect(content).toContain('BDT 10,216');
+  expect(content).toContain('Tk 10,216');
   await expect(page.getByRole('alert')).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole('button', { name: 'Start Valuation' })).toBeVisible();
@@ -396,8 +393,8 @@ test('full journey with the CI rider selected: the downloaded report ends with t
   const download = await downloadPromise;
   const bytes = new Uint8Array(await readFile((await download.path())!));
   const pages = await inspectPdf(bytes);
-  // 4 core pages + appendix.
-  expect(pages).toHaveLength(5);
+  // 3 core pages + appendix.
+  expect(pages).toHaveLength(4);
   const appendix = pages.at(-1)!;
   expect(appendix).toContain('Critical Illness Standard');
   expect(appendix).toContain('Carcinoma in Situ');

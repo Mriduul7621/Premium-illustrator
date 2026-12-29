@@ -112,7 +112,7 @@ test('no Classic/Standard appendix is invented for built-in SDPP CI or ineligibl
   assert.throws(() => buildQuotationModel(options), /only one Critical Illness rider/);
 });
 
-test('tax rebate: 10% of yearly premium up to 10% of sum assured, capped at BDT 750,000', () => {
+test('tax rebate: 10% of Tax year paid premium up to 10% of sum assured, capped at BDT 750,000', () => {
   assert.equal(taxRebateAmount(87178, { isDeposit: false, sumAssured: 1440000 }), 8718);
   // Single premium above the 10%-of-SA eligibility cap: only 10% of SA counts.
   assert.equal(taxRebateAmount(1440000, { isDeposit: false, sumAssured: 1440000 }), 14400);
@@ -129,7 +129,7 @@ test('benefits: no-rider endowment has survival + death only, with rebate and ho
   assert.equal(policy.coverage, 1440000);
   assert.equal(policy.isSDPP, false);
   assert.deepEqual(policy.benefits.survival.rows[0][1], quoteMoney(1440000));
-  assert.deepEqual(policy.benefits.survival.rows[1], ['Tax rebate (10% of yearly premium)', `Up to ${quoteMoney(8718)} / year`]);
+  assert.deepEqual(policy.benefits.survival.rows[1], ['Tax rebate (10% of Tax year paid premium)', `Up to ${quoteMoney(8718)} / year`]);
   assert.deepEqual(policy.benefits.survival.rows[2][1], 'Up to 40% off');
   assert.match(policy.benefits.survival.note!, /Income Tax Act 2023 \(Finance Act 2026\)/);
   assert.deepEqual(policy.benefits.uncertainties, undefined);
@@ -150,7 +150,7 @@ test('benefits: CI + accidental rider sort into Uncertainties and Death parts', 
   assert.deepEqual(uncertainties.rows[2][0], 'Accidental permanent total disability (APTD)');
   assert.deepEqual(uncertainties.rows[3][0], 'Accidental permanent partial disability (APPD)');
   assert.deepEqual(policy.benefits.death.rows[1], ['Accidental death cover (total)', quoteMoney(2880000)]);
-  assert.deepEqual(policy.benefits.survival.rows[1], ['Tax rebate (10% of yearly premium)', `Up to ${quoteMoney(12776)} / year`]);
+  assert.deepEqual(policy.benefits.survival.rows[1], ['Tax rebate (10% of Tax year paid premium)', `Up to ${quoteMoney(12776)} / year`]);
 });
 
 test('benefits: SCEP stipend and waiver sit in Death Coverage', () => {
@@ -163,7 +163,7 @@ test('benefits: SCEP stipend and waiver sit in Death Coverage', () => {
 test('benefits: SSPE rebate is capped by 10% of sum assured, death cover is the maturity value', () => {
   const options = quotationFixture('sspe', 'Single');
   const policy = buildQuotationModel(options).policies[0];
-  assert.deepEqual(policy.benefits.survival.rows[1], ['Tax rebate (10% of yearly premium)', `Up to ${quoteMoney(14400)} / year`]);
+  assert.deepEqual(policy.benefits.survival.rows[1], ['Tax rebate (10% of Tax year paid premium)', `Up to ${quoteMoney(14400)} / year`]);
   assert.deepEqual(policy.benefits.death.rows[0][1], quoteMoney(2505600));
 });
 
@@ -172,7 +172,7 @@ test('benefits: SDPP Elite has CI + hospital + APTD uncertainties and a deposit-
   const policy = buildQuotationModel(options).policies[0];
   assert.equal(policy.coverage, 1440000);
   assert.equal(policy.isSDPP, true);
-  assert.deepEqual(policy.benefits.survival.rows[2], ['Tax rebate (10% of yearly deposit)', `Up to ${quoteMoney(12000)} / year`]);
+  assert.deepEqual(policy.benefits.survival.rows[2], ['Tax rebate (10% of Tax year paid premium)', `Up to ${quoteMoney(12000)} / year`]);
   assert.deepEqual(policy.benefits.survival.rows[3][1], 'Up to 40% off');
   const uncertainties = policy.benefits.uncertainties!;
   assert.deepEqual(uncertainties.rows.length, 3);

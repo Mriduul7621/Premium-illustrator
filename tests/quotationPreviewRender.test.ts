@@ -34,9 +34,19 @@ test('standard preview: hero and three-part benefits in order, with engine figur
   const options = quotationFixture('endowment', 'Monthly', 15);
   const html = renderPreview(options);
   const product = options.selectedProduct!;
+  // Sample-sheet illustration first (Mahadi 2026-12-30), then the
+  // detailed preview sections in their existing order.
+  const sheetAt = html.indexOf('Illustration');
+  const youPayAt = html.indexOf('You Pay');
+  const coveredAt = html.indexOf('You Are Covered For');
+  const breakdownAt = html.indexOf('Premium Breakdown');
   const heroAt = html.indexOf('1. Your Plan at a Glance');
-  const benefitsAt = html.indexOf('1. Survival Benefits');
-  assert.ok(heroAt > -1 && benefitsAt > heroAt, 'sections appear in the order glance, benefits');
+  const benefitsAt = html.indexOf('1. Survival Benefits', heroAt);
+  assert.ok(sheetAt > -1 && youPayAt > sheetAt && coveredAt > youPayAt && breakdownAt > coveredAt,
+    'sample sheet reads Illustration, You Pay, You Are Covered For, Premium Breakdown');
+  assert.ok(html.includes('DRAFT'), 'sample sheet carries the DRAFT watermark');
+  assert.ok(!html.includes('shanta-life-logo'), 'no logo on the illustration preview');
+  assert.ok(heroAt > breakdownAt && benefitsAt > heroAt, 'detailed sections follow the sheet: glance, benefits');
   assert.ok(html.includes(formatCurrency(product.totalPremium.Monthly)));
   assert.ok(html.includes(formatCurrency(product.totalPremium.Monthly * 180)));
   assert.ok(html.includes(formatCurrency(1440000)));
@@ -49,7 +59,7 @@ test('standard preview: hero and three-part benefits in order, with engine figur
   assert.ok(html.includes('1. Survival Benefits'));
   assert.ok(!html.includes('2. Uncertainties Coverage'), 'no uncertainties panel without riders');
   assert.ok(html.includes('3. Death Coverage'));
-  assert.ok(html.includes('Tax rebate (10% of yearly premium)'));
+  assert.ok(html.includes('Tax rebate (10% of Tax year paid premium)'));
   assert.ok(html.includes(formatCurrency(8718)), 'rebate is 10% of the 87,178 yearly premium');
   assert.ok(html.includes('Income Tax Act 2023 (Finance Act 2026)'));
   assert.ok(html.includes('Lab test discount at partner hospitals'));
@@ -124,8 +134,10 @@ test('standard preview: selected riders sort into Uncertainties and Death parts'
   options.selectedProduct = calculatePremiums(options.input).find(result => result.productId === 'endowment')!;
   const html = renderPreview(options);
   assert.ok(!html.includes('Your riders'), 'the old combined rider panel is gone');
-  const uncAt = html.indexOf('2. Uncertainties Coverage');
-  const deathAt = html.indexOf('3. Death Coverage');
+  // Scope to the detailed preview below the sample sheet.
+  const detailAt = html.indexOf('1. Your Plan at a Glance');
+  const uncAt = html.indexOf('2. Uncertainties Coverage', detailAt);
+  const deathAt = html.indexOf('3. Death Coverage', detailAt);
   assert.ok(uncAt > -1 && deathAt > uncAt, 'Uncertainties comes before Death');
   // Critical illness lives in Uncertainties.
   assert.ok(html.includes('Critical Illness — Classic rider'));
@@ -134,9 +146,9 @@ test('standard preview: selected riders sort into Uncertainties and Death parts'
   assert.ok(html.includes(formatCurrency(720000)), 'CI coverage is 50% of SA');
   assert.ok(html.includes('full coverage amount'));
   // Accidental disability + medical live in Uncertainties; accidental death in Death.
-  const amrAt = html.indexOf(formatCurrency(216000));
+  const amrAt = html.indexOf(formatCurrency(216000), detailAt);
   assert.ok(amrAt > uncAt && amrAt < deathAt, 'accidental medical reimbursement sits in Uncertainties');
-  const adbAt = html.indexOf(formatCurrency(2880000));
+  const adbAt = html.indexOf(formatCurrency(2880000), detailAt);
   assert.ok(adbAt > deathAt, 'accidental death cover total sits in Death');
   assert.ok(html.includes('Accidental Protection rider'));
 });
@@ -161,7 +173,8 @@ test('standard preview: single-premium plans show no Compare button, and SSPE de
   assert.ok(html.includes(formatCurrency(product.totalPremium.Single)));
   assert.ok(html.includes(formatCurrency(product.maturityValue!)), 'death/maturity benefit figure shows');
   assert.ok(html.includes('3. Death Coverage'));
-  assert.ok(!html.includes('2. Uncertainties Coverage'), 'no riders on single-payment plans, no uncertainties panel');
+  const detail = html.slice(html.indexOf('1. Your Plan at a Glance'));
+  assert.ok(!detail.includes('2. Uncertainties Coverage'), 'no riders on single-payment plans, no uncertainties panel in the detailed preview');
 });
 
 
@@ -199,26 +212,31 @@ test('standard preview: Print, Share and Download PDF are the end buttons', () =
   assert.ok(html.includes('aria-label="Share illustration"') || html.includes('Share'));
 });
 
-test('SDPP and combo previews keep the existing layout', () => {
+test('SDPP preview is the clean sample sheet; combo keeps its layout with DRAFT', () => {
   const sdppHtml = renderPreview(quotationFixture('sdpp_elite', 'Monthly', 12));
-  assert.ok(sdppHtml.includes('Premium Commitment &amp; Deposit Summary'));
+  assert.ok(sdppHtml.includes('Illustration'), 'SDPP shows the sample sheet');
+  assert.ok(sdppHtml.includes('You Pay') && sdppHtml.includes('Estimated Maturity'), 'SDPP hero: You Pay / Estimated Maturity');
+  assert.ok(sdppHtml.includes('Premium Breakdown'), 'SDPP sheet shows the premium breakdown');
+  assert.ok(sdppHtml.includes('DRAFT'), 'SDPP sheet carries the DRAFT watermark');
+  assert.ok(!sdppHtml.includes('shanta-life-logo'), 'no logo on the SDPP sheet');
+  assert.ok(!sdppHtml.includes('Premium Commitment &amp; Deposit Summary'), 'old SDPP paper layout is replaced');
+  assert.ok(!sdppHtml.includes('Surrender &amp; Stop Premium'), 'no surrender / stop-premium section');
   assert.ok(!sdppHtml.includes('Your Plan at a Glance'));
   assert.ok(!sdppHtml.includes('Compare Payment Modes'));
-  assert.ok(sdppHtml.includes('UNOFFICIAL SAMPLE ILLUSTRATION'), 'SDPP keeps the document header');
-  assert.ok(sdppHtml.includes('Client Profile Details'), 'SDPP keeps the client grid');
   assert.ok(sdppHtml.includes('Download PDF'), 'SDPP keeps the download button');
-  assert.ok(sdppHtml.indexOf('Download PDF') > sdppHtml.indexOf('Premium Commitment &amp; Deposit Summary'), 'buttons sit at the end for SDPP too');
+  assert.ok(sdppHtml.indexOf('Download PDF') > sdppHtml.indexOf('Premium Breakdown'), 'buttons sit at the end for SDPP too');
   assert.ok(sdppHtml.includes('Share'), 'SDPP keeps the Share button');
-  // SDPP uses the same three-part benefit taxonomy in its paper layout.
   assert.ok(sdppHtml.includes('1. Survival Benefits'));
   assert.ok(sdppHtml.includes('2. Uncertainties Coverage'));
   assert.ok(sdppHtml.includes('3. Death Coverage'));
-  assert.ok(sdppHtml.includes('View hospital list'), 'SDPP shows the hospital perk too');
-  assert.ok(sdppHtml.includes('Tax rebate (10% of yearly deposit)'), 'SDPP shows the rebate on the yearly deposit');
-  assert.ok(sdppHtml.includes(`Up to ${formatCurrency(12000)} / yr`), 'SDPP rebate is 10% of the 1,20,000 yearly deposit');
+  assert.ok(sdppHtml.includes('Tax rebate (10% of Tax year paid premium)'), 'SDPP shows the tax-year rebate label');
+  assert.ok(sdppHtml.includes('Up to Tk 12,000 / year'), 'SDPP rebate is 10% of the 1,20,000 yearly deposit');
   const comboHtml = renderPreview(comboFixture());
   assert.ok(comboHtml.includes('COMBINED PREMIUM / DEPOSIT'));
   assert.ok(!comboHtml.includes('Your Plan at a Glance'));
+  assert.ok(comboHtml.includes('Illustration') && comboHtml.includes('Combo Package'), 'combo letterhead is the sample-sheet header');
+  assert.ok(comboHtml.includes('DRAFT'), 'combo preview carries the DRAFT watermark');
+  assert.ok(!comboHtml.includes('shanta-life-logo'), 'no logo on the combo preview');
   assert.ok(comboHtml.includes('Proposal Quotation Statement'), 'combo keeps the document banner');
   assert.ok(comboHtml.includes('Download PDF'), 'combo keeps the download button');
   assert.ok(comboHtml.indexOf('Download PDF') > comboHtml.indexOf('COMBINED PREMIUM / DEPOSIT'), 'buttons sit at the end for combo too');
@@ -230,27 +248,28 @@ test('SDPP and combo previews keep the existing layout', () => {
   assert.ok(comboHtml.includes(`Up to ${formatCurrency(23569)}`), 'combo total rebate adds both parts');
 });
 
-test('combo preview uses the Shanta cream/orange/olive/deep-green palette, SDPP unchanged', () => {
+test('combo preview uses the sample-sheet colours; SDPP sheet shares them', () => {
   const comboHtml = renderPreview(comboFixture());
-  // Same hexes as the combo PDF: deep green banners, lighter green inner
-  // cards, orange headline accent, cream/paper card backgrounds.
-  for (const hex of ['bg-[#193b37]', 'bg-[#24504a]', 'text-[#F37021]', 'bg-[#faf7ee]', 'bg-[#f7f2e9]', 'bg-[#f3f6ef]']) {
+  // Sample-sheet palette (Mahadi 2026-12-30): peach header, light-green
+  // benefit blocks with orange left bar, deep-green banners, orange accent.
+  for (const hex of ['bg-[#fdf1e7]', 'bg-[#eef3d8]', 'border-l-[#f37021]', 'bg-[#17453a]', 'bg-[#1e5546]', 'text-[#F37021]', 'bg-[#f7f2e9]']) {
     assert.ok(comboHtml.includes(hex), `combo preview carries ${hex}`);
   }
   const comboDoc = comboHtml.slice(comboHtml.indexOf('UNOFFICIAL SAMPLE ILLUSTRATION'), comboHtml.indexOf('Generated via'));
   assert.ok(!comboDoc.includes('bg-slate-900'), 'no navy banner left in the combo document');
   assert.ok(!comboDoc.includes('bg-slate-800'), 'no slate inner card left in the combo document');
-  assert.ok(!comboDoc.includes('slate'), 'no slate colour left anywhere in the combo document');
-  // The recolor is combo-only: the SDPP paper layout keeps its slate banner.
+  // The SDPP sample sheet uses the same peach / light-green / deep-green set.
   const sdppHtml = renderPreview(quotationFixture('sdpp_elite', 'Monthly', 12));
-  assert.ok(sdppHtml.includes('bg-slate-900'), 'SDPP preview keeps the existing banner colour');
-  assert.ok(!sdppHtml.includes('bg-[#193b37]'), 'SDPP preview is not recoloured');
+  for (const hex of ['bg-[#fdf1e7]', 'bg-[#eef3d8]', 'bg-[#17453a]']) {
+    assert.ok(sdppHtml.includes(hex), `SDPP sheet carries ${hex}`);
+  }
+  assert.ok(!sdppHtml.includes('bg-slate-900'), 'SDPP sheet has no slate banner');
 });
 
 test('premium breakdown and compare buttons only render when the parent provides the callbacks', () => {
   const options = quotationFixture('endowment', 'Monthly', 15);
   const html = renderToString(React.createElement(PlanQuotationModal, { ...options, isOpen: true, embedded: true, showProjection: false, onClose: () => {} })).replace(/<!-- -->/g, '');
-  assert.ok(!html.includes('Breakdown'), 'no Breakdown button without the callback, mirroring View Diseases');
+  assert.ok(!html.includes('Breakdown →'), 'no Breakdown button without the callback, mirroring View Diseases');
   assert.ok(!html.includes('Compare →'), 'no Compare button without the callback');
 });
 
