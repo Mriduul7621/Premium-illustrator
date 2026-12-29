@@ -233,6 +233,10 @@ test('SDPP preview is the standalone SDPP app view; combo keeps its layout with 
   assert.ok(positions.every((p) => p > -1), 'SDPP redesign sections present');
   assert.ok(positions.every((p, i) => i === 0 || p > positions[i - 1]), 'SDPP redesign section order');
   assert.ok(!sdppHtml.includes('#034a91') && !sdppHtml.includes('#0359b3'), 'no blue hero — app-native colours');
+  // Mahadi 2026-12-30 tweak: Total Premium Paid card less highlight —
+  // muted cream-olive tint, not the solid olive fill.
+  assert.ok(sdppHtml.includes('bg-[#f7f8ef]'), 'Total Premium Paid card is muted');
+  assert.ok(!sdppHtml.includes('bg-[#9a8f1d] px-3.5 py-3 text-white'), 'no solid-olive Total Premium Paid card');
   assert.ok(sdppHtml.includes('Tax Rebate (10%)'), 'SDPP shows tax rebate');
   assert.ok(sdppHtml.includes('12,000'), 'SDPP rebate is 10% of the 1,20,000 yearly deposit');
   const comboHtml = renderPreview(comboFixture());
@@ -265,7 +269,7 @@ test('combo preview uses the sample-sheet colours; SDPP uses app-native colours'
   // SDPP preview (Mahadi 2026-12-30 redesign): app-native olive/orange/
   // cream/deep-green, compact — no blue hero.
   const sdppHtml = renderPreview(quotationFixture('sdpp_elite', 'Monthly', 12));
-  for (const hex of ['bg-[#1e4634]', 'bg-[#9a8f1d]', 'text-[#f37021]', 'bg-[#fff6ee]']) {
+  for (const hex of ['bg-[#1e4634]', 'bg-[#f7f8ef]', 'text-[#f37021]', 'bg-[#fff6ee]']) {
     assert.ok(sdppHtml.includes(hex), `SDPP view carries native ${hex}`);
   }
   assert.ok(!sdppHtml.includes('#034a91') && !sdppHtml.includes('#022f5a'), 'no blue hero left');

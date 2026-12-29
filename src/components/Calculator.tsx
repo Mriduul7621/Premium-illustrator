@@ -2875,7 +2875,9 @@ export default function Calculator() {
                     </div>
                     {previewSection === 'quotation' ? (<>
 
-                      {selectedProduct && !isComboEnabled && (() => {
+                      {/* Hero strip: regular plans only — SDPP preview starts
+                          with You Pay (mode-wise) + Coverage (Mahadi 2026-12-30) */}
+                      {selectedProduct && !isComboEnabled && !isSDPP && (() => {
                         const installments = input.paymentMethod === 'Single' ? 1 : input.paymentMethod === 'Yearly' ? input.term : input.paymentMethod === 'Half-yearly' ? input.term * 2 : input.paymentMethod === 'Quarterly' ? input.term * 4 : input.term * 12;
                         const youPay = isSDPP ? (sdppData?.totalPremiumPaid || 0) : (selectedProduct.totalPremium?.[input.paymentMethod] || 0) * installments;
                         const youGet = isSDPP ? null : (selectedProduct.maturityValue || input.sumAssured);

@@ -1364,18 +1364,19 @@ function SdppAppView({ input, sdppData, onViewModeComparison }: { input: Calcula
           </div>
           <p className="mt-2 flex gap-1.5 text-[10px] italic leading-relaxed text-[#7a8694]"><AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#9a8f1d]" />"The illustrated maturity value is an estimate based on current assumptions and is not guaranteed. It may vary depending on the bonus/interest rates declared by the company from time to time."</p>
         </div>
-        {/* 3. Total Premium Paid — compact, native colours */}
-        <div className="flex items-end justify-between gap-3 rounded-xl bg-[#9a8f1d] px-3.5 py-3 text-white">
+        {/* 3. Total Premium Paid — secondary, less highlight (Mahadi
+            2026-12-30): muted cream-olive tint, dark text, smaller */}
+        <div className="flex items-end justify-between gap-3 rounded-xl border border-[#e3e8c8] bg-[#f7f8ef] px-3.5 py-2.5">
           <div className="min-w-0">
-            <p className="text-[10px] font-black uppercase tracking-widest text-[#eef3d8]">Total Premium Paid</p>
-            <p className="break-words text-lg font-black tabular-nums sm:text-xl">{formatCurrency(sdppData.totalPremiumPaid)}</p>
+            <p className="text-[10px] font-extrabold uppercase tracking-widest text-[#7a8694]">Total Premium Paid</p>
+            <p className="break-words text-base font-extrabold tabular-nums text-[#1c2b3a]">{formatCurrency(sdppData.totalPremiumPaid)}</p>
             {isElite && (
-              <p className="mt-0.5 text-[10px] font-semibold text-[#eef3d8]">Basic {formatCurrency(sdppData.totalBasicPremiumPaid)} · Rider {formatCurrency(sdppData.totalRiderPremiumPaid)}</p>
+              <p className="mt-0.5 text-[10px] font-medium text-[#7a8694]">Basic {formatCurrency(sdppData.totalBasicPremiumPaid)} · Rider {formatCurrency(sdppData.totalRiderPremiumPaid)}</p>
             )}
           </div>
           <div className="shrink-0 text-right">
-            <p className="text-[10px] font-black uppercase tracking-widest text-[#eef3d8]">Policy Term</p>
-            <p className="text-base font-black sm:text-lg">{input.term} Years</p>
+            <p className="text-[10px] font-extrabold uppercase tracking-widest text-[#7a8694]">Policy Term</p>
+            <p className="text-sm font-extrabold text-[#1c2b3a]">{input.term} Years</p>
           </div>
         </div>
         {/* 4. Benefit Summary */}
