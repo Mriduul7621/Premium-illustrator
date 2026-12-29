@@ -781,7 +781,7 @@ export default function Calculator() {
             </div>
           </div>
 
-          <nav aria-label="Configuration steps" className="grid grid-cols-3 gap-2 rounded-xl border border-[#e5e8df] bg-[#f8f9f3] p-2">{(['Personal','Plan','Riders'] as const).map((name,index)=><button key={name} type="button" disabled={index===1&&!isStep1Complete || index===2&&!isStep6Complete} onClick={()=>setWizardStep((index+1) as 1|2|3)} className={cn('rounded-lg py-3 text-xs font-semibold disabled:opacity-40',wizardStep===index+1?'bg-brand-primary text-white shadow-sm':'text-brand-text hover:bg-white')}>{index+1}. {name}</button>)}</nav>
+          <nav aria-label="Configuration steps" className="grid grid-cols-3 gap-2 rounded-full bg-[#f3f5f7] p-1.5">{(['Personal','Plan','Riders'] as const).map((name,index)=><button key={name} type="button" disabled={index===1&&!isStep1Complete || index===2&&!isStep6Complete} onClick={()=>setWizardStep((index+1) as 1|2|3)} className={cn('rounded-full py-3 text-xs font-semibold disabled:opacity-40',wizardStep===index+1?'bg-[#fdeee3] text-[#1c2b3a]':'text-[#5b6773] hover:bg-white')}>{index+1}. {name}</button>)}</nav>
           {/* Grid Layout for Policy Inputs */}
           <div className={cn(
             "grid grid-cols-1 gap-5 lg:gap-8 items-start transition-all duration-500",
@@ -3266,7 +3266,7 @@ export default function Calculator() {
               ['income', 'Income Calculator'],
               ['tax', 'Tax Calculator'],
               ['sdpp', 'SDPP Calculator']
-            ] as const).map(([key, label]) => <button key={key} type="button" role="menuitem" onClick={() => { setActiveCalculator(key); setCalculatorMenuOpen(false); }} className={cn('flex w-full items-center justify-between rounded-lg px-3 py-3 text-left text-sm font-semibold transition-colors', activeCalculator === key ? 'bg-[#f3f1df] text-[#776d17]' : 'text-brand-text hover:bg-[#f5f6ef]')}>{label}{activeCalculator === key && <Check className="h-4 w-4" />}</button>)}
+            ] as const).map(([key, label]) => <button key={key} type="button" role="menuitem" onClick={() => { setActiveCalculator(key); setCalculatorMenuOpen(false); }} className={cn('flex w-full items-center justify-between rounded-lg px-3 py-3 text-left text-sm font-semibold transition-colors', activeCalculator === key ? 'bg-[#fdeee3] text-[#1c2b3a]' : 'text-brand-text hover:bg-[#f5f6ef]')}>{label}{activeCalculator === key && <Check className="h-4 w-4" />}</button>)}
           </div>}
         </div>
       </header>
@@ -3319,8 +3319,8 @@ export default function Calculator() {
                     className="w-full"
                   >
                     <div className="flex items-center justify-between mb-5"><button onClick={() => {setAppState('inputs');setWizardStep(3);}} className="flex items-center gap-2 rounded-xl border border-[#e5e8df] bg-white px-3 py-2 text-sm"><ArrowLeft className="w-4 h-4"/> Back</button><h2 className="text-lg font-bold text-brand-text">Quotation Preview</h2><span className="w-14"/></div>
-                    <div className="grid grid-cols-4 gap-2 mb-5 rounded-2xl border border-[#e5e8df] bg-white p-2">
-                      {([{id:'quotation',label:'Quotation',Icon:FileText},{id:'term',label:'Term Comparison',Icon:BarChart3},{id:'policy',label:'Policy Comparison',Icon:ArrowLeftRight},{id:'liquidity',label:'Liquidity',Icon:Activity}] as const).map(({id,label,Icon})=><button key={id} type="button" onClick={()=>{setPreviewSection(id);setLiquidityDetails(false);}} className={cn('min-h-16 flex flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-[10px] sm:text-xs font-semibold',previewSection===id?'bg-brand-primary text-white':'bg-[#f7f8ef] text-brand-text')}><Icon className="w-5 h-5"/><span className="text-center leading-tight">{label}</span></button>)}
+                    <div className="grid grid-cols-4 gap-2 mb-5 rounded-[20px] border-[1.5px] border-[#eef1f3] bg-white p-2 shadow-[0_6px_18px_rgba(28,43,58,0.05)]">
+                      {([{id:'quotation',label:'Quotation',Icon:FileText},{id:'term',label:'Term Comparison',Icon:BarChart3},{id:'policy',label:'Policy Comparison',Icon:ArrowLeftRight},{id:'liquidity',label:'Liquidity',Icon:Activity}] as const).map(({id,label,Icon})=><button key={id} type="button" onClick={()=>{setPreviewSection(id);setLiquidityDetails(false);}} className={cn('min-h-16 flex flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-[10px] sm:text-xs font-semibold',previewSection===id?'bg-[#fdeee3] text-[#1c2b3a]':'bg-[#f3f5f7] text-[#5b6773]')}><Icon className="w-5 h-5"/><span className="text-center leading-tight">{label}</span></button>)}
                     </div>
                     {previewSection === 'quotation' ? (<>
 
@@ -3330,7 +3330,7 @@ export default function Calculator() {
                         const youGet = isSDPP ? null : (selectedProduct.maturityValue || input.sumAssured);
                         const deathCover = isSDPP ? null : (selectedProductId === 'sspe' ? (selectedProduct.maturityValue || input.sumAssured) : input.sumAssured);
                         return (
-                          <div className="rounded-2xl border border-[#e5e8df] bg-white p-5 mb-4">
+                          <div className="rounded-[20px] border-2 border-[#f37021] bg-white p-5 mb-4 shadow-[0_6px_18px_rgba(28,43,58,0.05)]">
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-center">
                               <div><div className="text-[10px] font-black uppercase tracking-widest text-slate-400">You Pay (Total)</div><div className="text-xl font-black font-mono text-brand-text">{formatCurrency(youPay)}</div><div className="text-[10px] text-slate-400">{input.paymentMethod} x {installments} over {input.term} years</div></div>
                               <div><div className="text-[10px] font-black uppercase tracking-widest text-slate-400">You Receive at Maturity</div><div className="text-xl font-black font-mono text-brand-primary">{isSDPP ? `${formatCurrency(sdppData?.maturity7 || 0)} - ${formatCurrency(sdppData?.maturity9 || 0)}` : formatCurrency(youGet || 0)}</div><div className="text-[10px] text-slate-400">{isSDPP ? 'Projected at 7% - 9% crediting rates - NOT guaranteed' : selectedProductId.startsWith('s3pp') || selectedProductId.startsWith('s4pp') ? 'Total of all stage payments incl. final payment' : 'As per policy table'}</div></div>

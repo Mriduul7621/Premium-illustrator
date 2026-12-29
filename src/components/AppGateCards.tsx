@@ -173,7 +173,7 @@ export function AppGateCards() {
       aria-label="Get the PremiumPulse App"
       className="fixed inset-0 z-[55] flex items-center justify-center bg-black/55 px-4 backdrop-blur-sm"
     >
-      <div className="w-full max-w-sm rounded-3xl border border-[#e5e8df] bg-white p-6 text-center shadow-2xl">
+      <div className="pp-gate-card w-full max-w-sm bg-white p-6 text-center">
         <span
           aria-hidden
           className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-[#978C21] text-white"
@@ -257,7 +257,7 @@ function ForceUpdateBar({ config }: { config: VersionConfig }) {
       className="fixed inset-0 z-[70] bg-black/45 backdrop-blur-[2px]"
     >
       <div className="absolute inset-x-0 bottom-0 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
-        <div className="mx-auto w-full max-w-xl rounded-[20px] border border-[#e5e8df] bg-white shadow-2xl">
+        <div className="pp-gate-card mx-auto w-full max-w-xl bg-white">
           <div className="flex items-center gap-3 px-3 py-3">
             <span
               aria-hidden

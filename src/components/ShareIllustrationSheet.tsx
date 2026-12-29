@@ -385,7 +385,7 @@ export default function ShareIllustrationSheet({
   return (
     <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center print:hidden" role="dialog" aria-modal="true" aria-label="Share illustration PDF">
       <button aria-label="Close share" onClick={onClose} className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm cursor-pointer" />
-      <div className="relative w-full sm:max-w-md bg-[#FFF8F0] rounded-t-3xl sm:rounded-3xl shadow-2xl p-5 pb-7 max-h-[92vh] overflow-y-auto">
+      <div className="pp-share-sheet relative w-full sm:max-w-md p-5 pb-7 max-h-[92vh] overflow-y-auto">
         <div className="mx-auto mb-4 h-1.5 w-12 rounded-full bg-[#978C21]/30 sm:hidden" />
         <div className="flex items-start justify-between gap-3">
           <div>
