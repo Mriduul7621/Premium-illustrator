@@ -2,17 +2,17 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Avenir Next", Avenir, "Segoe UI", Inter, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
   
   --color-brand-primary: #978C21;
   --color-brand-gold: #978C21;
-  --color-brand-blue: #0359B3;
-  --color-brand-accent: #0359B3;
-  --color-brand-dark: #F9FAF3;
+  --color-brand-blue: #F37021;
+  --color-brand-accent: #F37021;
+  --color-brand-dark: #FFF6EE;
   --color-brand-card: #FFFFFF;
-  --color-brand-border: #E2E8F0;
-  --color-brand-text: #36403B;
+  --color-brand-border: #EEF1F3;
+  --color-brand-text: #1C2B3A;
 }
 
 @layer base {
@@ -191,4 +191,58 @@
   .premium-home-action { top: auto; bottom: 8%; left: auto; right: 7%; transform: none; width: 48px; }
   .premium-home-action button { width: 48px; height: 44px; padding: 0; border-radius: 12px; }
   .premium-home-action svg { width: 22px; height: 22px; stroke-width: 2.5; }
+}
+
+/* ============================================================
+   Agent Hub prototype design alignment (Mahadi 2026-12-30).
+   Tokens extracted from Agent-Hub-Prototype.html (29 Dec):
+   --olive #9a8f1d, --olive2 #b3a50f, --olive-d #1e4634,
+   --orange #f37021, --orange2 #f58a1f, --peach #fdeee3,
+   --peach2 #fff6ee, --ink #1c2b3a, --mut #7a8694,
+   --grey #f3f5f7, --line #eef1f3. Font "Avenir Next" stack.
+   Card: white, 1.5px line border, radius 20 (16 mobile),
+   shadow 0 6px 18px rgba(28,43,58,.05). Field: grey bg,
+   radius 14, no border; focus peach2 + 2px orange ring.
+   Primary: olive gradient, radius 14, bold white.
+   Tabs/pills: grey track, active peach + ink.
+   Screen-only + quotation/PDF surface excluded: print and
+   PDF output are byte-identical to before.
+   ============================================================ */
+:root{
+  --pp-olive:#9a8f1d; --pp-olive2:#b3a50f; --pp-olive-d:#1e4634;
+  --pp-orange:#f37021; --pp-peach:#fdeee3; --pp-peach2:#fff6ee;
+  --pp-ink:#1c2b3a; --pp-mut:#7a8694; --pp-grey:#f3f5f7; --pp-line:#eef1f3;
+}
+@media screen{
+  .sdpp-app{background:linear-gradient(180deg,var(--pp-peach2) 0%,#fffaf3 340px,#fdf8f1 100%);color:var(--pp-ink)}
+  /* Appbar (prototype .appbar): white, hairline, soft shadow */
+  .sdpp-topbar{background:#fff;border-bottom:1px solid var(--pp-line);box-shadow:0 6px 18px rgba(28,43,58,.05)}
+  .sdpp-topbar-inner{color:var(--pp-ink)}
+  /* Cards */
+  .sdpp-app :is(.rounded-\[2\.5rem\],.rounded-\[3rem\],.rounded-\[2rem\],.rounded-3xl){border-radius:20px}
+  .sdpp-app :is(.rounded-2xl,.rounded-\[1\.5rem\]){border-radius:16px}
+  .sdpp-app :is(.shadow-2xl,.shadow-xl,.shadow-lg){box-shadow:0 6px 18px rgba(28,43,58,.05)}
+  .sdpp-app :is(.border-slate-200,.border-slate-100,.border-\[\#e5e8df\]){border-color:var(--pp-line)}
+  /* Fields (prototype .field) — never inside quotation/PDF surface */
+  .sdpp-app :is(input,select,textarea):not([data-quotation-content] *){background-color:var(--pp-grey);border-color:transparent;border-radius:14px;color:var(--pp-ink)}
+  .sdpp-app :is(input,select,textarea):not([data-quotation-content] *):focus{background-color:var(--pp-peach2);outline:none;box-shadow:0 0 0 2px var(--pp-orange)}
+  /* Primary buttons (prototype .btn-olive) */
+  .sdpp-app button.bg-brand-primary:not([data-quotation-content] *){background:linear-gradient(90deg,var(--pp-olive),var(--pp-olive2));border-radius:14px;font-weight:700}
+  .sdpp-app button.bg-brand-primary:not([data-quotation-content] *):hover{filter:brightness(1.04)}
+  /* Orange CTA stays orange, prototype radius/shadow */
+  .sdpp-app button.bg-\[\#F37021\]{border-radius:14px;box-shadow:0 8px 20px rgba(243,112,33,.14)}
+  /* Tables outside quotation surface */
+  .sdpp-app table:not([data-quotation-content] *) th{background:var(--pp-peach2);color:var(--pp-ink)}
+  .sdpp-app table:not([data-quotation-content] *) tr{border-bottom-color:var(--pp-line)}
+  /* Share sheet + gate cards (rendered outside .sdpp-app) */
+  .pp-share-sheet{background:#fff;border-radius:28px 28px 0 0;box-shadow:0 8px 28px rgba(28,43,58,.10);color:var(--pp-ink)}
+  @media(min-width:640px){.pp-share-sheet{border-radius:20px}}
+  .pp-share-sheet :is(input,select,textarea){background-color:var(--pp-grey);border-color:transparent;border-radius:14px;color:var(--pp-ink)}
+  .pp-share-sheet :is(input,select,textarea):focus{background-color:var(--pp-peach2);outline:none;box-shadow:0 0 0 2px var(--pp-orange)}
+  .pp-gate-card{border:1.5px solid var(--pp-line);border-radius:20px;box-shadow:0 8px 28px rgba(28,43,58,.08);color:var(--pp-ink)}
+  @media(max-width:640px){
+    .sdpp-app :is(.rounded-\[2\.5rem\],.rounded-\[3rem\],.rounded-\[2rem\],.rounded-3xl){border-radius:16px}
+    .sdpp-app :is(input,select,textarea):not([data-quotation-content] *){border-radius:12px}
+    .sdpp-app button.bg-brand-primary:not([data-quotation-content] *){border-radius:12px}
+  }
 }

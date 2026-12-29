@@ -4,11 +4,10 @@ import html2canvas from 'html2canvas';
 import { sanitizeClonedDocForPdf } from '../lib/pdfColorSanitizer';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { 
-  Calendar, User, Clock, Shield, Activity, HelpCircle, 
-  ChevronDown, Check, X, Info, Phone, Mail, DollarSign, 
-  Settings2, ArrowLeftRight, Eye, ListFilter, AlertCircle, Smartphone, UserCircle, Briefcase, CheckCircle2, ShieldAlert,
-  ArrowLeft, ArrowRight, ExternalLink, Zap, Home, Sparkles, ChevronRight, CircleUser, Target, PlusCircle, Plus, GraduationCap,
+import {
+  Shield, Activity, ChevronDown, Check, X, Info, Settings2,
+  ArrowLeftRight, ListFilter, AlertCircle, CheckCircle2,
+  ArrowLeft, ArrowRight, ExternalLink, Zap, Sparkles, ChevronRight, Target,
   FileText, Printer, Download, BarChart3, Scale, Menu
 } from 'lucide-react';
 import { cn, formatCurrency } from '../lib/utils';
@@ -24,6 +23,8 @@ import ModeComparisonModal from './ModeComparisonModal';
 import CriticalIllnessDialog from './CriticalIllnessDialog';
 import TermComparisonModal from './TermComparisonModal';
 import DateInputDMY from './DateInputDMY';
+import TermAssurancePreview from './TermAssurancePreview';
+import { TERM_OPTIONS, TERM_POLICY_TERMS, TERM_MIN_AGE, TERM_MAX_AGE, isTermAgeEligible, termPremium, termBreakdown, type TermOption, type TermPolicyTerm } from '../lib/termAssurance';
 import { dobFromAge } from '../lib/dateFormat';
 import homeBgDesktop from '../../Premium Pulse Laptop BG.jpg';
 import homeBgMobile from '../../Premium Pulse Mobile App BG.jpg';
@@ -42,7 +43,8 @@ const PLAN_STRUCTURE = [
   { id: 'scep_single_1', name: 'Shanta Child Education Plan Single Payment (1%)' },
   { id: 'scep_single_2', name: 'Shanta Child Education Plan Single Payment (2%)' },
   { id: 'scep_single_3', name: 'Shanta Child Education Plan Single Payment (3%)' },
-  { id: 'sdpp', name: "Shanta Depositor's Protection Plan" }
+  { id: 'sdpp', name: "Shanta Depositor's Protection Plan" },
+  { id: 'shanta_assurance', name: 'Shanta Assurance (Term Policy)' }
 ];
 
 const SDPP_PLANS: { id: string; name: string }[] = [
@@ -107,6 +109,12 @@ const PLAN_RULES: Record<string, any> = {
     maxMaturityAge: 65,
     terms: Array.from({ length: 11 }, (_, i) => i + 10), // 10 to 20
     minSA: 100000
+  },
+  shanta_assurance: { // Shanta Assurance (Term Policy): age nearest birthday 18-55, no term/SA
+    minAge: 18,
+    maxAge: 55,
+    maxMaturityAge: 999,
+    terms: []
   },
   scep_single: { // Base for all SCEP single
     minAge: 21,
@@ -188,9 +196,21 @@ export default function Calculator() {
     setComboSdppDeposit(0);
     setComboSdppDailyHospitalCoverage(0);
     setComboSdppCustomRate('');
+    setCalculatedSignature(null);
+    setTermOption('Self');
+    setTermPolicyTerm('Yearly');
+    setShowTermPreview(false);
   };
   const [isCompareMode, setIsCompareMode] = useState<boolean>(false);
-  const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1);
+  // Shanta Assurance (Term Policy) selection (Mahadi 2026-12-30)
+  const [termOption, setTermOption] = useState<TermOption>('Self');
+  const [termPolicyTerm, setTermPolicyTerm] = useState<TermPolicyTerm>('Yearly');
+  const [showTermPreview, setShowTermPreview] = useState(false);
+  // Mahadi 2026-12-30: Calculate -> premium shown -> Illustration button
+  // opens the existing results view. Snapshot of inputs at Calculate
+  // time; any later input change invalidates the shown premium.
+  const [calculatedSignature, setCalculatedSignature] = useState<string | null>(null);
+  const premiumCardRef = useRef<HTMLDivElement>(null);
   const [previewSection, setPreviewSection] = useState<'quotation' | 'term' | 'policy' | 'liquidity'>('quotation');
   const [liquidityDetails, setLiquidityDetails] = useState(false);
   const [ciInfoView, setCiInfoView] = useState<'classic' | 'standard' | null>(null);
@@ -274,19 +294,6 @@ export default function Calculator() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [appState]);
 
-  const wizardStepMountedRef = useRef(false);
-  useEffect(() => {
-    // Each wizard step opens from the top of the page (Mahadi,
-    // 2026-12-13): Next, Back and step-bar taps must not carry the
-    // previous step's scroll position into the new step. Instant,
-    // not smooth, so the new step never appears mid-page.
-    if (!wizardStepMountedRef.current) {
-      wizardStepMountedRef.current = true;
-      return;
-    }
-    window.scrollTo({ top: 0, behavior: 'auto' });
-  }, [wizardStep]);
-
   useEffect(() => {
     if (!input.dob) return;
     try {
@@ -307,7 +314,7 @@ export default function Calculator() {
   const [ageText, setAgeText] = useState('');
   const ageFocusedRef = useRef(false);
   useEffect(() => {
-    if (!ageFocusedRef.current) setAgeText(input.age ? String(input.age) : '');
+    if (!ageFocusedRef.current) setAgeText(input.age ? `${input.age} years` : '');
   }, [input.age]);
   const handleAgeText = (raw: string) => {
     const digits = raw.replace(/\D/g, '').slice(0, 2);
@@ -320,6 +327,41 @@ export default function Calculator() {
     const reference = input.issueDate || new Date().toISOString().split('T')[0];
     const dob = dobFromAge(age, reference);
     setInput(prev => ({ ...prev, age, dob }));
+  };
+
+  // Child DOB <-> Child Age (SCEP, screenshot fills): DOB drives the
+  // displayed age (months under 2 years, else years); typing an age in
+  // years sets the DOB. childAge state stays completed years for the
+  // existing certificate validation.
+  const [childAgeText, setChildAgeText] = useState('');
+  const childAgeFocusedRef = useRef(false);
+  const childAgeLabel = (childDob?: string, issueDate?: string) => {
+    if (!childDob) return '';
+    const birth = parse(childDob, 'yyyy-MM-dd', new Date());
+    const ref = issueDate ? parse(issueDate, 'yyyy-MM-dd', new Date()) : new Date();
+    const months = (ref.getFullYear() - birth.getFullYear()) * 12 + (ref.getMonth() - birth.getMonth()) - (ref.getDate() < birth.getDate() ? 1 : 0);
+    if (months < 0) return '';
+    if (months < 24) return `${months} months`;
+    const years = Math.floor(months / 12);
+    return `${years} years`;
+  };
+  useEffect(() => {
+    if (!childAgeFocusedRef.current) setChildAgeText(childAgeLabel(input.childDob, input.issueDate));
+  }, [input.childDob, input.issueDate]);
+  const handleChildDob = (iso: string) => {
+    if (!iso) { setInput(prev => ({ ...prev, childDob: '', childAge: 0 })); return; }
+    const birth = parse(iso, 'yyyy-MM-dd', new Date());
+    const ref = input.issueDate ? parse(input.issueDate, 'yyyy-MM-dd', new Date()) : new Date();
+    const years = Math.max(0, differenceInYears(ref, birth));
+    setInput(prev => ({ ...prev, childDob: iso, childAge: years }));
+  };
+  const handleChildAgeText = (raw: string) => {
+    const digits = raw.replace(/\D/g, '').slice(0, 2);
+    setChildAgeText(digits);
+    if (digits === '') { setInput(prev => ({ ...prev, childAge: 0, childDob: '' })); return; }
+    const years = Number(digits);
+    const reference = input.issueDate || new Date().toISOString().split('T')[0];
+    setInput(prev => ({ ...prev, childAge: years, childDob: dobFromAge(years, reference) }));
   };
 
 
@@ -338,6 +380,7 @@ export default function Calculator() {
     return r.productId === selectedProductId;
   }), [results, selectedProductId, input.sdppPlan]);
   const isSDPP = useMemo(() => selectedProductId === 'sdpp', [selectedProductId]);
+  const isTerm = selectedProductId === 'shanta_assurance';
   const isSinglePremiumProduct = useMemo(() => selectedProductId === 'sspe' || selectedProductId.startsWith('scep_single_'), [selectedProductId]);
   const sdppData: SDPPResult | undefined = (selectedProduct as any)?.sdppData;
   const currentRules = useMemo(() => {
@@ -364,7 +407,7 @@ export default function Calculator() {
         if (age > currentRules.maxAge) errors.age = `Maximum entry age for selected plan is ${currentRules.maxAge} years.`;
       }
 
-      if (age > 0 && term > 0 && (age + term > currentRules.maxMaturityAge)) {
+      if (!isTerm && age > 0 && term > 0 && (age + term > currentRules.maxMaturityAge)) {
         errors.term = `Total age at maturity (${age + term}) exceeds limit of ${currentRules.maxMaturityAge} years.`;
       }
 
@@ -422,7 +465,7 @@ export default function Calculator() {
       }
     }
 
-    if (isComboEnabled && age > 0 && term > 0) {
+    if (!isTerm && isComboEnabled && age > 0 && term > 0) {
       if (age < 18 || age > 60) {
         errors.comboSdpp = "SDPP Combo cannot be added as entry age must be between 18 and 60 years.";
       } else if (comboSdppPlan) {
@@ -464,7 +507,7 @@ export default function Calculator() {
 
   useEffect(() => {
     // Ensure term is valid for the product if already selected
-    if (input.term !== 0 && !currentRules.terms.includes(input.term)) {
+    if (!isTerm && input.term !== 0 && !currentRules.terms.includes(input.term)) {
         setInput(prev => ({ ...prev, term: 0 }));
     }
   }, [selectedProductId, currentRules]);
@@ -680,35 +723,20 @@ export default function Calculator() {
     </div>
   );
 
+  // Single screenshot-style input section (Mahadi 2026-12-30): Customer
+  // Name, Mobile, Issue Date first, then the prototype proposal-create
+  // fills per plan (DOB|Age, Insurance Plan, Term|Payment Mode,
+  // Sum Assured|Gender, Child DOB|Child Age, rider checkbox cards).
+  // Calculate (olive) -> premium bar -> Illustration Preview below opens
+  // the existing results view (term plan: its own preview). Mobile keeps
+  // the screenshot 2-column pairs; laptop uses the wider card.
   const renderInputs = () => {
-    const primaryPayable = selectedProduct?.totalPremium?.[input.paymentMethod] || 0;
-    const totalPayableAmount = isComboEnabled ? primaryPayable + comboPayablePerPayment(sdppComboData, comboSdppDeposit || 0) : primaryPayable;
+    const termTotal = isTerm ? termPremium(input.age, termOption, termPolicyTerm) : null;
+    const termParts = termTotal !== null ? termBreakdown(termTotal) : null;
+    const primaryPayable = isTerm ? (termTotal ?? 0) : (selectedProduct?.totalPremium?.[input.paymentMethod] || 0);
+    const totalPayableAmount = isComboEnabled && !isTerm ? primaryPayable + comboPayablePerPayment(sdppComboData, comboSdppDeposit || 0) : primaryPayable;
+    const planDisplayName = PLAN_STRUCTURE.find(p => p.id === selectedProductId)?.name || selectedProduct?.productName || '';
 
-    // Progressive Step Completion Flags
-    const isStep1Complete = Boolean(input.dob && input.gender && input.age > 0);
-    const isStep2Complete = Boolean(isStep1Complete && selectedProductId);
-    const isStep3Complete = Boolean(isStep2Complete && (
-      isSDPP 
-        ? Boolean(input.sdppPlan)
-        : Boolean(input.inputMode)
-    ));
-    const isStep4Complete = Boolean(isStep3Complete && (
-      isSDPP 
-        ? Boolean(input.term > 0)
-        : Boolean(input.paymentMethod || isSinglePremiumProduct)
-    ));
-    const isStep5Complete = Boolean(isStep4Complete && (
-      isSDPP 
-        ? Boolean(input.paymentMethod)
-        : Boolean(input.term > 0)
-    ));
-    const isStep6Complete = Boolean(isStep5Complete && (
-      isSDPP 
-        ? Boolean(input.targetPremium && input.targetPremium > 0 && (input.sdppPlan !== 'Elite' || (input.dailyHospitalCoverage && input.dailyHospitalCoverage >= 1000)))
-        : ((input.inputMode === 'SumAssured' && input.sumAssured > 0) || (input.inputMode === 'Premium' && input.targetPremium > 0))
-    ));
-
-    // Combo Progressive Step Completion Flags
     const isComboStep1Complete = Boolean(comboSdppPlan);
     const isComboStep2Complete = Boolean(isComboStep1Complete && comboSdppDeposit > 0);
     const isComboStep3Complete = Boolean(
@@ -716,1047 +744,594 @@ export default function Calculator() {
     );
     const isComboFullyComplete = !isComboEnabled || isComboStep3Complete;
 
+    const missing: string[] = [];
+    if (!input.dob || input.age <= 0) missing.push('Date of Birth / Age');
+    if (!selectedProductId) missing.push('Insurance Plan');
+    if (isTerm) {
+      if (input.age > 0 && !isTermAgeEligible(input.age)) missing.push(`Age ${TERM_MIN_AGE}-${TERM_MAX_AGE} for Shanta Assurance`);
+    } else if (selectedProductId) {
+      if (!input.gender) missing.push('Gender');
+      if (isSDPP && !input.sdppPlan) missing.push('SDPP Plan Category');
+      if (!isSDPP && !input.inputMode) missing.push('Calculation Goal');
+      if (input.term <= 0) missing.push('Term (Years)');
+      if (!input.paymentMethod) missing.push('Payment Mode');
+      if (isSDPP) {
+        if (!input.targetPremium || input.targetPremium <= 0) missing.push('Deposit Amount');
+        if (input.sdppPlan === 'Elite' && (!input.dailyHospitalCoverage || input.dailyHospitalCoverage < 1000)) missing.push('Daily Hospital Coverage');
+      } else if (input.inputMode === 'SumAssured' && input.sumAssured <= 0) missing.push('Sum Assured');
+      else if (input.inputMode === 'Premium' && (!input.targetPremium || input.targetPremium <= 0)) missing.push('Target Premium');
+      if (selectedProductId.startsWith('scep') && !input.childDob && !(input.childAge && input.childAge > 0)) missing.push('Child Date of Birth');
+      if (isComboEnabled && !isComboFullyComplete) missing.push('SDPP Combo details');
+    }
+    const canCalculate = missing.length === 0 && Object.keys(validationErrors).length === 0;
+
+    const inputSignature = JSON.stringify({ input, selectedProductId, termOption, termPolicyTerm, isComboEnabled, comboSdppPlan, comboSdppPaymentMethod, comboSdppDeposit, comboSdppDailyHospitalCoverage, comboSdppCustomRate });
+    const isCalculated = calculatedSignature !== null && calculatedSignature === inputSignature;
+    const inputsChangedAfterCalculate = calculatedSignature !== null && !isCalculated;
+    const handleCalculate = () => {
+      setCalculatedSignature(inputSignature);
+      requestAnimationFrame(() => premiumCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+    };
+
+    const labelCls = 'block text-[13px] font-bold text-[#1c2b3a]';
+    const fieldCls = 'block w-full min-w-0 rounded-[14px] border border-transparent bg-[#f3f5f7] px-4 py-3 text-sm font-medium text-[#1c2b3a] outline-none focus:bg-[#fff6ee] focus:ring-2 focus:ring-[#f37021]';
+    const selectCls = `${fieldCls} appearance-none pr-10 cursor-pointer`;
+    const readonlyCls = 'block w-full min-w-0 rounded-[14px] bg-[#f3f5f7] px-4 py-3 text-sm font-medium text-[#7a8694]';
+    const tk = (n: number) => `Tk ${new Intl.NumberFormat('en-IN').format(n)}`;
+    const riderMode = input.paymentMethod || 'Yearly';
+    // Card amounts (+Tk) price each rider as if selected, using the same
+    // engine; the engine only prices riders that are switched on.
+    const riderQuote = !isTerm && selectedProductId
+      ? calculatePremiums({ ...input, hasAccidentalProtection: true, hasCIClassic: true, hasCIStandard: true })
+          .find(r => r.productId === selectedProductId)
+      : undefined;
+    const riders = [
+      { key: 'hasAccidentalProtection' as const, name: 'Shanta Accidental Coverage', amount: riderQuote?.adbPremium?.[riderMode] },
+      { key: 'hasCIClassic' as const, name: `Critical Illness — Classic (CI-${CLASSIC_CI_DISEASES.length})`, amount: riderQuote?.ciClassicPremium?.[riderMode] },
+      { key: 'hasCIStandard' as const, name: `Critical Illness — Standard (CI-${MINOR_CI_DISEASES.length + MAJOR_CI_DISEASES.length})`, amount: riderQuote?.ciStandardPremium?.[riderMode] },
+    ];
+    const toggleRider = (key: typeof riders[number]['key']) => {
+      const next = !input[key];
+      handleInputChange(key, next);
+      if (next && key === 'hasCIClassic') handleInputChange('hasCIStandard', false);
+      if (next && key === 'hasCIStandard') handleInputChange('hasCIClassic', false);
+    };
+
     return (
-      <div className="w-full max-w-5xl lg:max-w-7xl 2xl:max-w-[1550px] mx-auto space-y-4 my-auto">
-        {/* Full Screen / Full Width White Card Container */}
-        <div className="bg-white rounded-xl sm:rounded-2xl border border-[#e5e8df] shadow-sm p-4 sm:p-6 md:p-8 space-y-5 transition-all duration-300 text-brand-text">
-          
-          {/* Header & Sample-style Radio Selector at Top */}
-          <div className="space-y-4 border-b border-slate-100 pb-4">
+      <div className="w-full max-w-5xl lg:max-w-6xl 2xl:max-w-[1280px] mx-auto space-y-4 my-auto">
+        <div className="bg-white rounded-[20px] border-[1.5px] border-[#eef1f3] shadow-[0_6px_18px_rgba(28,43,58,0.05)] p-4 sm:p-6 lg:p-8 space-y-5 text-[#1c2b3a]">
+
+          {/* Header */}
+          <div className="space-y-4 border-b border-[#eef1f3] pb-4">
             <div className="flex items-center justify-between gap-4">
-              <div className="flex items-center gap-3">
-                <button 
+              <div className="flex items-center gap-3 min-w-0">
+                <button
                   type="button"
                   onClick={() => setAppState('home')}
-                  className="p-2 sm:p-2.5 rounded-full bg-slate-100 border border-slate-200 hover:bg-slate-200 transition-all cursor-pointer flex-shrink-0 text-slate-700"
+                  aria-label="Back to home"
+                  className="p-2.5 rounded-full bg-[#f3f5f7] hover:bg-[#fdeee3] transition-all cursor-pointer flex-shrink-0 text-[#1c2b3a]"
                 >
                   <ArrowLeft className="w-4 h-4" />
                 </button>
-                <div>
-                  <h2 className="text-base sm:text-lg md:text-2xl font-bold text-brand-text tracking-tight leading-tight">
+                <div className="min-w-0">
+                  <h2 className="text-base sm:text-lg lg:text-2xl font-bold tracking-tight leading-tight">
                     Plan Configuration Calculator
                   </h2>
-                  <p className="text-[10px] sm:text-[11px] md:text-xs text-slate-500 font-medium tracking-normal mt-1">
-                    Personalize your coverage strategy & parameters
+                  <p className="text-[11px] lg:text-xs text-[#7a8694] font-medium mt-1">
+                    {planDisplayName || 'Personalize your coverage strategy & parameters'}
                   </p>
                 </div>
               </div>
-
-              {isComboEnabled && (
-                <div className="hidden sm:flex items-center gap-2 bg-brand-primary/10 border border-brand-primary/20 px-3 py-1.5 rounded-full">
-                  <Sparkles className="w-4 h-4 text-brand-primary animate-pulse" />
-                  <span className="text-[10px] md:text-xs font-black uppercase text-brand-primary tracking-wider">Dual-Policy Combo</span>
+              {isComboEnabled && !isTerm && (
+                <div className="hidden sm:flex items-center gap-2 bg-[#fdeee3] px-3 py-1.5 rounded-full flex-shrink-0">
+                  <Sparkles className="w-4 h-4 text-[#f37021]" />
+                  <span className="text-[10px] lg:text-xs font-black uppercase text-[#f37021] tracking-wider">Dual-Policy Combo</span>
                 </div>
               )}
             </div>
 
-            {/* Radio Selectors inspired by the GPA Calculator Sample */}
-            <div className="flex flex-wrap items-center gap-6 pt-1 text-xs sm:text-sm font-bold text-slate-700">
-              <label className="flex items-center gap-2.5 cursor-pointer select-none group">
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs sm:text-sm font-bold">
+              <label className="flex items-center gap-2.5 cursor-pointer select-none">
                 <input
                   type="radio"
                   name="calculatorGoalRadio"
                   checked={!isComboEnabled}
                   onChange={() => handleComboToggle(false)}
-                  className="w-4 h-4 text-brand-primary accent-brand-primary cursor-pointer"
+                  className="w-4 h-4 accent-[#9a8f1d] cursor-pointer"
                 />
-                <span className="group-hover:text-brand-primary transition-colors">Calculate Primary Plan Only</span>
+                <span>Calculate Primary Plan Only</span>
               </label>
-
-              {!isSDPP && (
-                <label className="flex items-center gap-2.5 cursor-pointer select-none group">
+              {!isSDPP && !isTerm && (
+                <label className="flex items-center gap-2.5 cursor-pointer select-none">
                   <input
                     type="radio"
                     name="calculatorGoalRadio"
                     checked={isComboEnabled}
                     onChange={() => handleComboToggle(true)}
-                    className="w-4 h-4 text-brand-primary accent-brand-primary cursor-pointer"
+                    className="w-4 h-4 accent-[#9a8f1d] cursor-pointer"
                   />
-                  <span className="flex items-center gap-1.5 group-hover:text-brand-primary transition-colors">
+                  <span className="flex items-center gap-1.5">
                     Calculate Dual-Policy Combo Package
-                    <Sparkles className="w-3.5 h-3.5 text-brand-gold animate-pulse" />
+                    <Sparkles className="w-3.5 h-3.5 text-[#f37021]" />
                   </span>
                 </label>
               )}
             </div>
           </div>
 
-          <nav aria-label="Configuration steps" className="grid grid-cols-3 gap-2 rounded-xl border border-[#e5e8df] bg-[#f8f9f3] p-2">{(['Personal','Plan','Riders'] as const).map((name,index)=><button key={name} type="button" disabled={index===1&&!isStep1Complete || index===2&&!isStep6Complete} onClick={()=>setWizardStep((index+1) as 1|2|3)} className={cn('rounded-lg py-3 text-xs font-semibold disabled:opacity-40',wizardStep===index+1?'bg-brand-primary text-white shadow-sm':'text-brand-text hover:bg-white')}>{index+1}. {name}</button>)}</nav>
-          {/* Grid Layout for Policy Inputs */}
-          <div className={cn(
-            "grid grid-cols-1 gap-5 lg:gap-8 items-start transition-all duration-500",
-            isComboEnabled ? "lg:grid-cols-12" : "w-full"
-          )}>
-            {/* LEFT COLUMN: Policy 1 / Primary Plan Configuration */}
-            <div className={cn(
-              "space-y-4 sm:space-y-5",
-              isComboEnabled ? "lg:col-span-6 2xl:col-span-7" : "w-full"
-            )}>
-              <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-7 h-7 rounded-full bg-brand-primary/10 border border-brand-primary/20 flex items-center justify-center text-brand-primary font-black text-xs">
-                    P1
-                  </div>
-                  <div>
-                    <span className="text-[9px] uppercase font-bold text-slate-400 tracking-widest block">Policy 1</span>
-                    <h3 className="text-xs md:text-sm font-black text-slate-900 uppercase tracking-wider">
-                      {selectedProduct?.productName || "Primary Plan Configuration"}
-                    </h3>
-                  </div>
-                </div>
-                {input.term > 0 && (
-                  <span className="text-[10px] font-mono font-bold uppercase bg-slate-100 text-slate-700 px-3 py-1 rounded-full border border-slate-200">
-                    Term: {input.term} Yrs
+          {/* Screenshot-style fills */}
+          <div className="grid grid-cols-2 gap-x-3 gap-y-4 sm:gap-x-4">
+            <div className="col-span-2 space-y-1.5 min-w-0">
+              <label className={labelCls} htmlFor="pp-customer-name">Customer Name</label>
+              <input id="pp-customer-name" type="text" autoComplete="name" value={input.name || ''} onChange={e => handleInputChange('name', e.target.value)} placeholder="Enter customer name" className={fieldCls} />
+            </div>
+            <div className="space-y-1.5 min-w-0">
+              <label className={labelCls} htmlFor="pp-mobile">Mobile Number</label>
+              <input id="pp-mobile" type="tel" autoComplete="tel" inputMode="tel" value={input.phone || ''} onChange={e => handleInputChange('phone', e.target.value)} placeholder="Enter mobile number" className={fieldCls} />
+            </div>
+            <div className="space-y-1.5 min-w-0">
+              <label className={labelCls}>Issue Date</label>
+              <DateInputDMY ariaLabel="Issue Date" value={input.issueDate || ''} onChange={(iso) => handleInputChange('issueDate', iso)} className={fieldCls} />
+            </div>
+            <div className="space-y-1.5 min-w-0">
+              <label className={labelCls}>{selectedProductId.startsWith('scep_') ? 'Parent Date Of Birth *' : 'Date Of Birth *'}</label>
+              <DateInputDMY ariaLabel={selectedProductId.startsWith('scep_') ? 'Parent Date of Birth' : 'Date of Birth'} value={input.dob} onChange={(iso) => handleInputChange('dob', iso)} className={fieldCls} />
+            </div>
+            <div className="space-y-1.5 min-w-0">
+              <label className={labelCls} htmlFor="pp-age">Age</label>
+              <input
+                id="pp-age"
+                type="text"
+                inputMode="numeric"
+                aria-label="Age in years"
+                value={ageText}
+                placeholder="e.g. 35"
+                onFocus={() => { ageFocusedRef.current = true; setAgeText(input.age ? String(input.age) : ''); }}
+                onBlur={() => { ageFocusedRef.current = false; setAgeText(input.age ? `${input.age} years` : ''); }}
+                onChange={(e) => handleAgeText(e.target.value)}
+                className={fieldCls}
+              />
+              {validationErrors.age && <p className="text-[11px] text-red-500 font-bold">{validationErrors.age}</p>}
+            </div>
+            <div className="col-span-2 space-y-1.5 min-w-0">
+              <label className={labelCls}>Insurance Plan *</label>
+              <div className="relative" ref={menuRef}>
+                <button
+                  type="button"
+                  onClick={() => setShowPlanMenu(!showPlanMenu)}
+                  className={`${fieldCls} flex items-center justify-between text-left cursor-pointer hover:bg-[#fff6ee]`}
+                >
+                  <span className={cn('pr-2 truncate', !planDisplayName && 'text-[#7a8694]')}>
+                    {planDisplayName || '-- Select Insurance Product --'}
                   </span>
-                )}
-              </div>
-
-              <div className={wizardStep === 1 ? 'space-y-4' : 'hidden'}>
-              <div className="rounded-2xl border border-[#e5e8df] bg-white p-4 space-y-3"><div><h4 className="text-sm font-bold text-brand-text">Customer Details <span className="text-xs font-medium text-slate-500">(Optional)</span></h4><p className="text-xs text-slate-500">These details will appear on the benefit illustration when provided.</p></div><div className="grid grid-cols-1 sm:grid-cols-2 gap-3"><label className="space-y-1 text-xs font-semibold text-brand-text">Customer Name<input type="text" autoComplete="name" value={input.name || ''} onChange={e=>handleInputChange('name',e.target.value)} placeholder="Enter customer name" className="block w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm outline-none focus:border-brand-primary"/></label><label className="space-y-1 text-xs font-semibold text-brand-text">Mobile Number<input type="tel" autoComplete="tel" inputMode="tel" value={input.phone || ''} onChange={e=>handleInputChange('phone',e.target.value)} placeholder="Enter mobile number" className="block w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm outline-none focus:border-brand-primary"/></label></div></div>
-              {/* STEP 1: IDENTITY (Gender, DOB, Age) & Issue Date */}
-              <div className={cn(
-                "p-4 rounded-2xl border transition-all duration-300 space-y-3",
-                isStep1Complete 
-                  ? "bg-emerald-50/30 border-emerald-300/80" 
-                  : "bg-slate-50/90 border-brand-primary/30 ring-2 ring-brand-primary/10 shadow-sm"
-              )}>
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className={cn(
-                      "w-5 h-5 rounded-full text-[10px] font-black flex items-center justify-center",
-                      isStep1Complete ? "bg-emerald-600 text-white" : "bg-brand-primary text-white"
-                    )}>
-                      {isStep1Complete ? <Check className="w-3 h-3 stroke-[3]" /> : "1"}
-                    </span>
-                    <h4 className="text-xs font-black uppercase text-slate-900 tracking-wider">
-                      Issue Date, Gender & Age
-                    </h4>
-                  </div>
-                  {isStep1Complete && <span className="text-[10px] font-bold text-emerald-600 uppercase">Completed</span>}
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-1">
-                  {/* Issue Date */}
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider flex items-center gap-1">
-                      <Calendar className="w-3 h-3 text-brand-primary" /> Issue Date
-                    </label>
-                    <DateInputDMY
-                      ariaLabel="Issue Date"
-                      value={input.issueDate || ''}
-                      onChange={(iso) => handleInputChange('issueDate', iso)}
-                      className="w-full bg-white border border-slate-200 rounded-full px-3 py-2 text-xs font-bold text-slate-800 focus:border-brand-primary outline-none transition-all"
-                    />
-                  </div>
-
-                  {/* Gender */}
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider flex items-center gap-1">
-                      <CircleUser className="w-3 h-3 text-brand-primary" /> Gender
-                    </label>
-                    <div className="grid grid-cols-2 gap-1">
-                      {GENDERS.map(g => (
-                        <button
-                          key={g}
-                          type="button"
-                          onClick={() => handleInputChange('gender', g)}
-                          className={cn(
-                            "py-2 px-1.5 rounded-full border text-[10px] sm:text-[11px] font-black uppercase tracking-wider transition-all cursor-pointer flex items-center justify-center",
-                            input.gender === g
-                              ? "bg-brand-primary text-white border-brand-primary shadow-sm"
-                              : "bg-white border-slate-200 text-slate-600 hover:bg-slate-100"
-                          )}
-                        >
-                          {g === 'Male' ? '♂ ' : '♀ '}{g}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* DOB */}
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider flex items-center gap-1">
-                      <Calendar className="w-3 h-3 text-brand-primary" /> {selectedProductId.startsWith('scep_') ? "Parent DOB" : "Date of Birth"}
-                    </label>
-                    <DateInputDMY
-                      ariaLabel={selectedProductId.startsWith('scep_') ? "Parent Date of Birth" : "Date of Birth"}
-                      value={input.dob}
-                      onChange={(iso) => handleInputChange('dob', iso)}
-                      className="w-full bg-white border border-slate-200 rounded-full px-3 py-2 text-xs font-bold text-slate-800 focus:border-brand-primary outline-none transition-all"
-                    />
-                  </div>
-
-                  {/* Child Age (SCEP plans only - certificate rules are validated) */}
-                  {selectedProductId.startsWith('scep') && (
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider flex items-center gap-1">
-                        <User className="w-3 h-3 text-brand-primary" /> Child's Age (Years)
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        max={25}
-                        value={input.childAge || ''}
-                        placeholder="e.g. 8"
-                        onChange={(e) => handleInputChange('childAge', Number(e.target.value))}
-                        className="w-full bg-white border border-slate-200 rounded-full px-3 py-2 text-xs font-bold text-slate-800 focus:border-brand-primary outline-none transition-all"
-                      />
-                      <p className="text-[9px] text-slate-400 font-medium">Child must be 30 days-15 years at entry, and child age + term must not exceed 25.</p>
-                    </div>
-                  )}
-
-                  {/* Age — type directly or via DOB; both stay synced */}
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider flex items-center gap-1">
-                      <User className="w-3 h-3 text-brand-primary" /> Age (Years)
-                    </label>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      aria-label="Age in years"
-                      value={ageText}
-                      placeholder="e.g. 35"
-                      onFocus={() => { ageFocusedRef.current = true; }}
-                      onBlur={() => { ageFocusedRef.current = false; setAgeText(input.age ? String(input.age) : ''); }}
-                      onChange={(e) => handleAgeText(e.target.value)}
-                      className="w-full bg-white border border-slate-200 rounded-full px-3 py-2 text-xs font-mono font-black text-slate-900 focus:border-brand-primary outline-none transition-all"
-                    />
-                    {validationErrors.age && <p className="text-[10px] text-red-500 font-bold italic">{validationErrors.age}</p>}
-                  </div>
-                </div>
-              </div>
-
-              </div>
-              <div className={wizardStep === 2 ? 'space-y-4' : 'hidden'}>
-              {/* STEP 2: PRODUCT SELECTION */}
-              <div className={cn(
-                "p-4 rounded-2xl border transition-all duration-300 space-y-3",
-                !isStep1Complete
-                  ? "bg-slate-50/40 border-slate-200/60 opacity-35 pointer-events-none cursor-not-allowed filter blur-[0.2px] select-none"
-                  : isStep2Complete
-                  ? "bg-emerald-50/30 border-emerald-300/80 opacity-100"
-                  : "bg-slate-50/90 border-brand-primary/30 ring-2 ring-brand-primary/10 shadow-sm opacity-100"
-              )}>
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className={cn(
-                      "w-5 h-5 rounded-full text-[10px] font-black flex items-center justify-center",
-                      isStep2Complete ? "bg-emerald-600 text-white" : "bg-brand-primary text-white"
-                    )}>
-                      {isStep2Complete ? <Check className="w-3 h-3 stroke-[3]" /> : "2"}
-                    </span>
-                    <h4 className="text-xs font-black uppercase text-slate-900 tracking-wider">
-                      Insurance Product Selection
-                    </h4>
-                  </div>
-                  {!isStep1Complete && <span className="text-[10px] font-bold text-slate-400 uppercase">Complete Step 1 First</span>}
-                  {isStep2Complete && <span className="text-[10px] font-bold text-emerald-600 uppercase">Completed</span>}
-                </div>
-
-                <div className="relative group" ref={menuRef}>
-                  <button
-                    type="button"
-                    disabled={!isStep1Complete}
-                    onClick={() => setShowPlanMenu(!showPlanMenu)}
-                    className="w-full bg-white border border-slate-200 rounded-full px-5 py-2.5 text-xs sm:text-sm font-black text-slate-900 flex items-center justify-between group hover:border-brand-primary focus:bg-white transition-all text-left shadow-sm cursor-pointer"
-                  >
-                    <span className={cn("pr-2 line-clamp-1", !selectedProduct && "text-slate-400 font-medium italic")}>
-                      {selectedProduct?.productName || "-- Select Insurance Product --"}
-                    </span>
-                    <ChevronDown className={cn("w-4 h-4 text-slate-400 group-hover:text-brand-primary transition-all flex-shrink-0", showPlanMenu && "rotate-180")} />
-                  </button>
-
-                  <AnimatePresence>
-                    {showPlanMenu && (
-                      <motion.div 
-                        initial={{ opacity: 0, scale: 0.95 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        exit={{ opacity: 0, scale: 0.95 }}
-                        className="absolute top-full mt-2 right-0 w-full bg-white border border-slate-200 rounded-2xl shadow-2xl z-[100] py-2 max-h-[300px] overflow-y-auto custom-scrollbar"
-                      >
-                        <div className="px-5 py-1">
-                          <h4 className="text-[10px] font-black text-brand-primary uppercase tracking-widest mb-1">Select A Product Plan</h4>
-                        </div>
-                        <div className="space-y-0.5">
-                          {PLAN_STRUCTURE.map((item) => {
-                            const isSelected = selectedProductId === item.id;
-                            return (
-                              <button
-                                key={item.id}
-                                type="button"
-                                onClick={() => { 
-                                  if (item.id === 'sdpp') {
-                                    window.location.assign('https://sdpp-value-projection.vercel.app/');
-                                    return;
-                                  }
-                                  setSelectedProductId(item.id);
-                                  setShowPlanMenu(false);
-                                  if (item.id === 'sspe' || item.id === 'scep_single') {
-                                    handleInputChange('paymentMethod', 'Single');
-                                  }
-                                }}
-                                className={cn(
-                                  "w-full px-5 py-2.5 text-left transition-all flex items-center justify-between group/item cursor-pointer text-xs font-semibold",
-                                  isSelected 
-                                    ? "bg-brand-primary text-white font-bold" 
-                                    : "text-slate-700 hover:bg-slate-50 hover:text-brand-primary"
-                                )}
-                              >
-                                <span>{item.name}</span>
-                                {isSelected && <Check className="w-4 h-4 text-white" />}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                </div>
-              </div>
-
-              {/* STEP 3: CALCULATION GOAL / SDPP PLAN CATEGORY */}
-              <div className={cn(
-                "p-4 rounded-2xl border transition-all duration-300 space-y-3",
-                !isStep2Complete
-                  ? "bg-slate-50/40 border-slate-200/60 opacity-35 pointer-events-none cursor-not-allowed filter blur-[0.2px] select-none"
-                  : isStep3Complete
-                  ? "bg-emerald-50/30 border-emerald-300/80 opacity-100"
-                  : "bg-slate-50/90 border-brand-primary/30 ring-2 ring-brand-primary/10 shadow-sm opacity-100"
-              )}>
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className={cn(
-                      "w-5 h-5 rounded-full text-[10px] font-black flex items-center justify-center",
-                      isStep3Complete ? "bg-emerald-600 text-white" : "bg-brand-primary text-white"
-                    )}>
-                      {isStep3Complete ? <Check className="w-3 h-3 stroke-[3]" /> : "3"}
-                    </span>
-                    <h4 className="text-xs font-black uppercase text-slate-900 tracking-wider">
-                      {isSDPP ? "SDPP Plan Category" : "Calculation Goal"}
-                    </h4>
-                  </div>
-                  {!isStep2Complete && <span className="text-[10px] font-bold text-slate-400 uppercase">Select Product First</span>}
-                  {isStep3Complete && <span className="text-[10px] font-bold text-emerald-600 uppercase">Completed</span>}
-                </div>
-
-                {!isSDPP ? (
-                  <div className="grid grid-cols-2 gap-2 pt-1">
-                    <button
-                      type="button"
-                      disabled={!isStep2Complete}
-                      onClick={() => handleInputChange('inputMode', 'SumAssured')}
-                      className={cn(
-                        "py-2.5 px-3 rounded-xl border text-[11px] font-bold tracking-wide transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-sm",
-                        input.inputMode === 'SumAssured' 
-                          ? "bg-brand-primary text-white border-brand-primary shadow-sm" 
-                          : "bg-white border-slate-200 text-slate-600 hover:bg-slate-100"
-                      )}
+                  <ChevronDown className={cn('w-4 h-4 text-[#7a8694] flex-shrink-0 transition-transform', showPlanMenu && 'rotate-180')} />
+                </button>
+                <AnimatePresence>
+                  {showPlanMenu && (
+                    <motion.div
+                      initial={{ opacity: 0, scale: 0.98 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.98 }}
+                      className="absolute top-full mt-2 left-0 right-0 bg-white border-[1.5px] border-[#eef1f3] rounded-[16px] shadow-[0_8px_28px_rgba(28,43,58,0.12)] z-[100] py-2 max-h-[320px] overflow-y-auto"
                     >
-                      <Shield className="w-3.5 h-3.5" /> <span className="sm:hidden">Sum Assured</span><span className="hidden sm:inline">Fix Base Coverage (SA)</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!isStep2Complete}
-                      onClick={() => handleInputChange('inputMode', 'Premium')}
-                      className={cn(
-                        "py-2.5 px-3 rounded-full border text-[11px] font-black uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 cursor-pointer",
-                        input.inputMode === 'Premium' 
-                          ? "bg-brand-primary text-white border-brand-primary shadow-sm" 
-                          : "bg-white border-slate-200 text-slate-600 hover:bg-slate-100"
-                      )}
-                    >
-                      <DollarSign className="w-3.5 h-3.5" /> <span className="sm:hidden">Premium</span><span className="hidden sm:inline">Fix Target Premium</span>
-                    </button>
-                  </div>
-                ) : (
-                  <div className="space-y-3 pt-1">
-                    {/* SDPP Plan Category Selection */}
-                    <div className="space-y-1">
-                      <label className="text-[10px] font-bold text-slate-600 uppercase tracking-wider block">
-                        Select SDPP Category Plan
-                      </label>
-                      <div className="grid grid-cols-3 gap-2">
-                        {SDPP_PLANS.map(plan => (
+                      {PLAN_STRUCTURE.map((item) => {
+                        const isSelected = selectedProductId === item.id;
+                        return (
                           <button
-                            key={plan.id}
+                            key={item.id}
                             type="button"
                             onClick={() => {
-                              handleInputChange('sdppPlan', plan.id as SDPPPlan);
-                              if (plan.id === 'Elite') {
-                                if (!input.dailyHospitalCoverage || input.dailyHospitalCoverage < 1000) {
-                                  handleInputChange('dailyHospitalCoverage', 1000);
-                                }
-                              } else {
-                                handleInputChange('dailyHospitalCoverage', 0);
+                              if (item.id === 'sdpp') {
+                                window.location.assign('https://sdpp-value-projection.vercel.app/');
+                                return;
+                              }
+                              setSelectedProductId(item.id);
+                              setShowPlanMenu(false);
+                              if (item.id === 'shanta_assurance') {
+                                setIsComboEnabled(false);
+                              } else if (item.id === 'sspe' || item.id.startsWith('scep_single_')) {
+                                handleInputChange('paymentMethod', 'Single');
+                              } else if (!input.paymentMethod || input.paymentMethod === 'Single') {
+                                handleInputChange('paymentMethod', 'Yearly');
+                              }
+                              if (item.id !== 'shanta_assurance' && !input.inputMode) {
+                                handleInputChange('inputMode', 'SumAssured');
                               }
                             }}
                             className={cn(
-                              "py-2.5 px-2 rounded-xl border text-xs font-black uppercase tracking-wider transition-all cursor-pointer flex items-center justify-center gap-1",
-                              input.sdppPlan === plan.id
-                                ? "bg-brand-primary text-white border-brand-primary shadow-sm"
-                                : "bg-white border-slate-200 text-slate-700 hover:bg-slate-100"
+                              'w-full px-4 py-3 text-left transition-all flex items-center justify-between cursor-pointer text-sm font-semibold',
+                              isSelected ? 'bg-[#fdeee3] text-[#1c2b3a]' : 'text-[#1c2b3a] hover:bg-[#f3f5f7]'
                             )}
                           >
-                            <span>{plan.name}</span>
-                            {input.sdppPlan === plan.id && <Check className="w-3.5 h-3.5" />}
+                            <span>{item.name}</span>
+                            {isSelected && <Check className="w-4 h-4 text-[#f37021]" />}
                           </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
+                        );
+                      })}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            </div>
+          </div>
+
+          {isTerm ? (
+            /* Shanta Assurance (Term Policy) fills */
+            <div className="space-y-4">
+              <div className="space-y-1.5">
+                <span className={labelCls}>Select Option *</span>
+                <div className="grid grid-cols-3 gap-2 sm:gap-3" role="radiogroup" aria-label="Select Option">
+                  {TERM_OPTIONS.map(option => {
+                    const premium = termPremium(input.age, option, termPolicyTerm);
+                    const selected = termOption === option;
+                    return (
+                      <button
+                        key={option}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => setTermOption(option)}
+                        className={cn(
+                          'min-w-0 rounded-[14px] border-[1.5px] px-2 py-3 sm:py-4 text-center transition-all cursor-pointer',
+                          selected ? 'border-[#9a8f1d] bg-[#f7f8e8]' : 'border-[#eef1f3] bg-white hover:bg-[#f3f5f7]'
+                        )}
+                      >
+                        <span className={cn('mx-auto mb-1.5 flex h-5 w-5 items-center justify-center rounded-full border-[1.5px]', selected ? 'border-[#9a8f1d] bg-[#9a8f1d] text-white' : 'border-[#c9d2da] text-transparent')}>
+                          <Check className="h-3 w-3" strokeWidth={3.5} />
+                        </span>
+                        <span className="block text-[13px] sm:text-sm font-bold">{option}</span>
+                        <span className="block text-[12px] sm:text-sm font-extrabold">{premium !== null ? tk(premium) : '—'}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {input.age > 0 && !isTermAgeEligible(input.age) && (
+                  <p className="text-[11px] text-red-500 font-bold">Shanta Assurance is available for age {TERM_MIN_AGE}-{TERM_MAX_AGE} years (age nearest birthday).</p>
                 )}
               </div>
 
-              {/* STEP 4: POLICY TERM / PREMIUM MODE */}
-              <div className={cn(
-                "p-4 rounded-2xl border transition-all duration-300 space-y-3",
-                !isStep3Complete
-                  ? "bg-slate-50/40 border-slate-200/60 opacity-35 pointer-events-none cursor-not-allowed filter blur-[0.2px] select-none"
-                  : isStep4Complete
-                  ? "bg-emerald-50/30 border-emerald-300/80 opacity-100"
-                  : "bg-slate-50/90 border-brand-primary/30 ring-2 ring-brand-primary/10 shadow-sm opacity-100"
-              )}>
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className={cn(
-                      "w-5 h-5 rounded-full text-[10px] font-black flex items-center justify-center",
-                      isStep4Complete ? "bg-emerald-600 text-white" : "bg-brand-primary text-white"
-                    )}>
-                      {isStep4Complete ? <Check className="w-3 h-3 stroke-[3]" /> : "4"}
-                    </span>
-                    <h4 className="text-xs font-black uppercase text-slate-900 tracking-wider">
-                      {isSDPP ? "Policy Term Duration" : "Premium Payment Mode"}
-                    </h4>
-                  </div>
-                  {!isStep3Complete && <span className="text-[10px] font-bold text-slate-400 uppercase">Select Plan First</span>}
-                  {isStep4Complete && <span className="text-[10px] font-bold text-emerald-600 uppercase">Completed</span>}
-                </div>
-
-                {isSDPP ? (
-                  <div className="relative pt-1">
-                    <select
-                      value={input.term}
-                      disabled={!isStep3Complete}
-                      onChange={(e) => handleInputChange('term', Number(e.target.value))}
-                      className={cn(
-                        "w-full bg-white border rounded-full px-5 py-2.5 text-xs sm:text-sm font-black text-slate-900 outline-none transition-all appearance-none cursor-pointer focus:border-brand-primary",
-                        validationErrors.term ? "border-red-500" : "border-slate-200"
-                      )}
-                    >
-                      <option value={0} disabled className="text-slate-400">-- Select Policy Term --</option>
-                      {currentRules.terms.map((t: number) => (
-                        <option key={t} value={t} className="text-slate-800 font-sans font-bold">
-                          {t} Years
-                        </option>
-                      ))}
+              <div className="grid grid-cols-2 gap-x-3 gap-y-4 sm:gap-x-4">
+                <div className="space-y-1.5 min-w-0">
+                  <label className={labelCls}>Policy Term *</label>
+                  <div className="relative">
+                    <select aria-label="Policy Term" value={termPolicyTerm} onChange={e => setTermPolicyTerm(e.target.value as TermPolicyTerm)} className={selectCls}>
+                      {TERM_POLICY_TERMS.map(t => <option key={t} value={t}>{t}</option>)}
                     </select>
-                    <ChevronDown className="w-4 h-4 text-slate-400 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <ChevronDown className="w-4 h-4 text-[#7a8694] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   </div>
-                ) : (
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {FREQUENCIES.map(f => {
-                      const isApplicable = isSinglePremiumProduct ? f === 'Single' : f !== 'Single';
-                      if (!isApplicable) return null;
-                      return (
-                        <button
-                          key={f}
-                          type="button"
-                          disabled={!isStep3Complete}
-                          onClick={() => handleInputChange('paymentMethod', f)}
-                          className={cn(
-                            "flex-1 min-w-[70px] py-2.5 rounded-full border text-[11px] font-black uppercase tracking-wider transition-all text-center cursor-pointer",
-                            input.paymentMethod === f 
-                              ? "bg-brand-primary border-brand-primary text-white shadow-sm" 
-                              : "bg-white border-slate-200 text-slate-600 hover:bg-slate-100"
-                          )}
-                        >
-                          {f}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-                {isSDPP && validationErrors.term && <p className="text-[10px] text-red-500 font-bold italic px-2">{validationErrors.term}</p>}
-              </div>
-
-              {/* STEP 5: PREMIUM MODE / POLICY TERM */}
-              <div className={cn(
-                "p-4 rounded-2xl border transition-all duration-300 space-y-3",
-                !isStep4Complete
-                  ? "bg-slate-50/40 border-slate-200/60 opacity-35 pointer-events-none cursor-not-allowed filter blur-[0.2px] select-none"
-                  : isStep5Complete
-                  ? "bg-emerald-50/30 border-emerald-300/80 opacity-100"
-                  : "bg-slate-50/90 border-brand-primary/30 ring-2 ring-brand-primary/10 shadow-sm opacity-100"
-              )}>
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className={cn(
-                      "w-5 h-5 rounded-full text-[10px] font-black flex items-center justify-center",
-                      isStep5Complete ? "bg-emerald-600 text-white" : "bg-brand-primary text-white"
-                    )}>
-                      {isStep5Complete ? <Check className="w-3 h-3 stroke-[3]" /> : "5"}
-                    </span>
-                    <h4 className="text-xs font-black uppercase text-slate-900 tracking-wider">
-                      {isSDPP ? "Premium Payment Mode" : "Policy Term Duration"}
-                    </h4>
-                  </div>
-                  {!isStep4Complete && <span className="text-[10px] font-bold text-slate-400 uppercase">Select Term First</span>}
-                  {isStep5Complete && <span className="text-[10px] font-bold text-emerald-600 uppercase">Completed</span>}
                 </div>
-
-                {isSDPP ? (
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {FREQUENCIES.map(f => {
-                      if (f === 'Single') return null;
-                      return (
-                        <button
-                          key={f}
-                          type="button"
-                          disabled={!isStep4Complete}
-                          onClick={() => handleInputChange('paymentMethod', f)}
-                          className={cn(
-                            "flex-1 min-w-[70px] py-2.5 rounded-full border text-[11px] font-black uppercase tracking-wider transition-all text-center cursor-pointer",
-                            input.paymentMethod === f 
-                              ? "bg-brand-primary border-brand-primary text-white shadow-sm" 
-                              : "bg-white border-slate-200 text-slate-600 hover:bg-slate-100"
-                          )}
-                        >
-                          {f}
-                        </button>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div className="relative pt-1">
-                    <select
-                      value={input.term}
-                      disabled={!isStep4Complete}
-                      onChange={(e) => handleInputChange('term', Number(e.target.value))}
-                      className={cn(
-                        "w-full bg-white border rounded-full px-5 py-2.5 text-xs sm:text-sm font-black text-slate-900 outline-none transition-all appearance-none cursor-pointer focus:border-brand-primary",
-                        validationErrors.term ? "border-red-500" : "border-slate-200"
-                      )}
-                    >
-                      <option value={0} disabled className="text-slate-400">-- Select Policy Term --</option>
-                      {currentRules.terms.map((t: number) => (
-                        <option key={t} value={t} className="text-slate-800 font-sans font-bold">
-                          {t} Years
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown className="w-4 h-4 text-slate-400 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  </div>
-                )}
-                {!isSDPP && validationErrors.term && <p className="text-[10px] text-red-500 font-bold italic px-2">{validationErrors.term}</p>}
-              </div>
-
-              {/* STEP 6: DEPOSIT AMOUNT / BASE COVERAGE */}
-              <div className={cn(
-                "p-4 rounded-2xl border transition-all duration-300 space-y-3",
-                !isStep5Complete
-                  ? "bg-slate-50/40 border-slate-200/60 opacity-35 pointer-events-none cursor-not-allowed filter blur-[0.2px] select-none"
-                  : isStep6Complete
-                  ? "bg-emerald-50/30 border-emerald-300/80 opacity-100"
-                  : "bg-slate-50/90 border-brand-primary/30 ring-2 ring-brand-primary/10 shadow-sm opacity-100"
-              )}>
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className={cn(
-                      "w-5 h-5 rounded-full text-[10px] font-black flex items-center justify-center",
-                      isStep6Complete ? "bg-emerald-600 text-white" : "bg-brand-primary text-white"
-                    )}>
-                      {isStep6Complete ? <Check className="w-3 h-3 stroke-[3]" /> : "6"}
-                    </span>
-                    <h4 className="text-xs font-black uppercase text-slate-900 tracking-wider">
-                      {isSDPP ? `${input.paymentMethod || 'Monthly'} Deposit Amount` : (input.inputMode === 'SumAssured' ? 'Base Coverage (SA)' : 'Target Premium Amount')}
-                    </h4>
-                  </div>
-                  {!isStep5Complete && <span className="text-[10px] font-bold text-slate-400 uppercase">Select Mode First</span>}
-                  {isStep6Complete && <span className="text-[10px] font-bold text-emerald-600 uppercase">Completed</span>}
+                <div className="space-y-1.5 min-w-0">
+                  <span className={labelCls}>Health Assurance Premium</span>
+                  <span className={readonlyCls}>{termParts ? tk(termParts.health) : '—'}</span>
                 </div>
-
-                <div className="relative pt-1">
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    disabled={!isStep5Complete}
-                    value={input.inputMode === 'SumAssured' ? (input.sumAssured === 0 ? '' : input.sumAssured) : (input.targetPremium === 0 ? '' : input.targetPremium)}
-                    onChange={(e) => {
-                      const val = e.target.value === '' ? 0 : Number(e.target.value);
-                      if (input.inputMode === 'SumAssured') handleInputChange('sumAssured', val);
-                      else handleInputChange('targetPremium', val);
-                    }}
-                    placeholder="Enter amount (BDT)"
-                    className={cn(
-                      "w-full bg-white border rounded-full px-5 py-2.5 text-xs sm:text-sm font-mono font-black text-slate-900 outline-none transition-all focus:border-brand-primary",
-                      (validationErrors.sumAssured || validationErrors.targetPremium) ? "border-red-500" : "border-slate-200"
-                    )}
-                  />
-                  <span className="absolute right-4 top-1/2 -translate-y-1/2 text-[10px] font-black text-slate-400 uppercase">BDT</span>
+                <div className="space-y-1.5 min-w-0">
+                  <span className={labelCls}>AcciShield Premium</span>
+                  <span className={readonlyCls}>{termParts ? tk(termParts.acciShield) : '—'}</span>
                 </div>
-                {(validationErrors.sumAssured || validationErrors.targetPremium) && (
-                  <p className="text-[10px] text-red-500 font-bold italic px-2">
-                    {validationErrors.sumAssured || validationErrors.targetPremium}
-                  </p>
-                )}
-
-                {/* IF SDPP and Elite: Hospital Coverage, Critical Illness, and Interest Rate inputs inside Step 6 */}
-                {isSDPP && input.sdppPlan === 'Elite' && (() => {
-                  const depositFreq = input.paymentMethod || 'Monthly';
-                  const yearlyMult = depositFreq === 'Yearly' ? 1 : depositFreq === 'Half-yearly' ? 2 : depositFreq === 'Quarterly' ? 4 : 12;
-                  const annualDepositAmt = (input.targetPremium || 0) * yearlyMult;
-                  const calculatedSumAssured = annualDepositAmt * (input.term || 0);
-                  const maxDailyHospital = Math.min(25000, Math.round(calculatedSumAssured * 0.02));
-                  
-                  const hiPremium = sdppData?.hiModePremium || 0;
-                  const ciPremium = sdppData?.ciModePremium || 0;
-
-                  return (
-                    <div className="space-y-4 pt-3 border-t border-slate-100 mt-2">
-                      {/* Daily Hospital Coverage */}
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between">
-                          <label className="text-[10px] font-bold text-slate-600 uppercase tracking-wider flex items-center gap-1">
-                            <Activity className="w-3.5 h-3.5 text-brand-primary" /> Daily Hospital Coverage Amount (BDT)
-                          </label>
-                          {hiPremium > 0 && (
-                            <span className="text-xs font-mono font-bold text-blue-600 bg-blue-50 px-2.5 py-1 rounded border border-blue-200">
-                              Rider Premium: +{formatCurrency(hiPremium)} / {depositFreq}
-                            </span>
-                          )}
-                        </div>
-                        <div className="relative">
-                          <input
-                            type="number"
-                            inputMode="numeric"
-                            value={input.dailyHospitalCoverage || ''}
-                            onChange={(e) => handleInputChange('dailyHospitalCoverage', Number(e.target.value))}
-                            placeholder={`Min ৳1,000 - Max ৳${maxDailyHospital > 0 ? maxDailyHospital.toLocaleString() : '25,000'}/day`}
-                            className="w-full bg-white border border-slate-200 rounded-full px-4 py-2 text-xs font-mono font-black text-slate-900 outline-none focus:border-brand-primary"
-                          />
-                          <span className="absolute right-4 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400 uppercase">BDT/Day</span>
-                        </div>
-                        <p className="text-[9px] text-slate-500 font-medium italic">
-                          Min ৳1,000 | Policy Max: ৳{maxDailyHospital > 0 ? maxDailyHospital.toLocaleString() : '25,000'}/day (2% of Sum Assured ৳{calculatedSumAssured.toLocaleString()}, max ৳25,000/day)
-                        </p>
-                      </div>
-
-                      {/* Active Critical Illness (15 Diseases) for Elite Plan */}
-                      <div className="bg-amber-50/60 p-3.5 rounded-2xl border border-amber-200/80 flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <Shield className="w-4 h-4 text-amber-600 shrink-0" />
-                          <div>
-                            <span className="text-xs font-black text-amber-900 uppercase tracking-wider block">
-                              Active Critical Illness Rider (15 Diseases)
-                            </span>
-                            <span className="text-[10px] text-amber-700 font-semibold block">
-                              Included in Elite Plan
-                            </span>
-                          </div>
-                        </div>
-                        <div className="text-right shrink-0">
-                          <span className="text-xs font-mono font-bold text-amber-900 bg-amber-100 px-2.5 py-1 rounded border border-amber-300 block">
-                            +{formatCurrency(ciPremium)} / {depositFreq}
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Expected Return Rate Input */}
-                      <div className="space-y-1.5">
-                        <label className="text-[10px] font-bold text-slate-600 uppercase tracking-wider flex items-center gap-1">
-                          <Target className="w-3.5 h-3.5 text-brand-primary" /> Expected Return / Interest Rate % (Optional)
-                        </label>
-                        <div className="relative">
-                          <input
-                            type="number"
-                            step="0.1"
-                            value={input.customInterestRate || ''}
-                            onChange={(e) => handleInputChange('customInterestRate', e.target.value === '' ? undefined : Number(e.target.value))}
-                            placeholder="Optional (Default 7% - 9% Range)"
-                            className="w-full bg-white border border-slate-200 rounded-full px-4 py-2 text-xs font-mono font-black text-slate-900 outline-none focus:border-brand-primary"
-                          />
-                          <span className="absolute right-4 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400">%</span>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })()}
+                <div className="space-y-1.5 min-w-0">
+                  <span className={labelCls}>Telemedicine Fee</span>
+                  <span className={readonlyCls}>{termParts ? tk(termParts.telemedicine) : '—'}</span>
+                </div>
               </div>
-
-              </div>
-              <div className={wizardStep === 3 ? 'space-y-4' : 'hidden'}>
-              {/* STEP 7: ADDITIONAL RIDERS (OPTIONAL) */}
-              {!isSDPP && !isSinglePremiumProduct && (
-                <div className={cn(
-                  "p-4 rounded-2xl border transition-all duration-300 space-y-3",
-                  !isStep6Complete
-                    ? "bg-slate-50/40 border-slate-200/60 opacity-35 pointer-events-none cursor-not-allowed filter blur-[0.2px] select-none"
-                    : "bg-slate-50/90 border-slate-200 opacity-100"
-                )}>
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className="w-5 h-5 rounded-full bg-slate-300 text-slate-700 text-[10px] font-black flex items-center justify-center">
-                        7
-                      </span>
-                      <h4 className="text-xs font-black uppercase text-slate-900 tracking-wider">
-                        Additional Rider Coverage (Optional)
-                      </h4>
-                    </div>
-                    <span className="text-[10px] font-bold text-slate-400 uppercase">Optional - Can Skip</span>
+              <p className="text-[11px] font-semibold text-[#7a8694]">
+                <span className="mr-1.5 inline-block rounded-md bg-[#f3f5f7] px-1.5 py-0.5 text-[10px] font-bold text-[#9a8f1d]">Sample</span>
+                Premium breakdown — Health Assurance, AcciShield and Telemedicine add up to the total payable.
+              </p>
+            </div>
+          ) : selectedProductId ? (
+            <div className="space-y-4">
+              {isSDPP ? (
+                <div className="space-y-1.5">
+                  <span className={labelCls}>SDPP Plan Category *</span>
+                  <div className="grid grid-cols-3 gap-2 sm:gap-3">
+                    {SDPP_PLANS.map(plan => (
+                      <button
+                        key={plan.id}
+                        type="button"
+                        onClick={() => {
+                          handleInputChange('sdppPlan', plan.id as SDPPPlan);
+                          if (plan.id === 'Elite') {
+                            if (!input.dailyHospitalCoverage || input.dailyHospitalCoverage < 1000) handleInputChange('dailyHospitalCoverage', 1000);
+                          } else {
+                            handleInputChange('dailyHospitalCoverage', 0);
+                          }
+                        }}
+                        className={cn(
+                          'rounded-[14px] border-[1.5px] px-2 py-3 text-[13px] sm:text-sm font-bold transition-all cursor-pointer flex items-center justify-center gap-1',
+                          input.sdppPlan === plan.id ? 'border-[#9a8f1d] bg-[#f7f8e8]' : 'border-[#eef1f3] bg-white hover:bg-[#f3f5f7]'
+                        )}
+                      >
+                        {plan.name}
+                        {input.sdppPlan === plan.id && <Check className="w-3.5 h-3.5 text-[#9a8f1d]" />}
+                      </button>
+                    ))}
                   </div>
-
-                  <div className="grid grid-cols-1 gap-2 pt-1">
-                    <button 
-                      type="button"
-                      disabled={!isStep6Complete}
-                      onClick={() => handleInputChange('hasAccidentalProtection', !input.hasAccidentalProtection)}
-                      className={cn(
-                        "p-2.5 rounded-xl border transition-all text-left flex items-center justify-between cursor-pointer",
-                        input.hasAccidentalProtection 
-                          ? "bg-brand-primary/5 border-brand-primary shadow-sm" 
-                          : "bg-white border-slate-200 hover:bg-slate-50"
-                      )}
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <div className={cn(
-                          "w-6 h-6 rounded-full flex items-center justify-center transition-all text-xs",
-                          input.hasAccidentalProtection ? "bg-brand-primary text-white" : "bg-slate-100 text-slate-500"
-                        )}>
-                          <Zap className="w-3 h-3" />
-                        </div>
-                        <div>
-                          <p className="text-xs font-black text-slate-900 uppercase">Accidental Coverage</p>
-                          <p className="text-[9px] text-slate-500 font-medium">Double sum assured in case of accident</p>
-                        </div>
-                      </div>
-                      <div className={cn(
-                        "w-4 h-4 rounded-full border-2 flex items-center justify-center transition-all",
-                        input.hasAccidentalProtection ? "bg-brand-primary border-brand-primary" : "border-slate-300"
-                      )}>
-                        {input.hasAccidentalProtection && <Check className="w-2.5 text-white" strokeWidth={3} />}
-                      </div>
-                    </button>
-
-                    <button 
-                      type="button"
-                      disabled={!isStep6Complete}
-                      onClick={() => {
-                        const newValue = !input.hasCIClassic;
-                        handleInputChange('hasCIClassic', newValue);
-                        if (newValue) handleInputChange('hasCIStandard', false);
-                      }}
-                      className={cn(
-                        "p-2.5 rounded-xl border transition-all text-left flex items-center justify-between cursor-pointer",
-                        input.hasCIClassic 
-                          ? "bg-emerald-50 border-emerald-500 shadow-sm" 
-                          : "bg-white border-slate-200 hover:bg-slate-50"
-                      )}
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <div className={cn(
-                          "w-6 h-6 rounded-full flex items-center justify-center transition-all text-xs",
-                          input.hasCIClassic ? "bg-emerald-600 text-white" : "bg-slate-100 text-slate-500"
-                        )}>
-                          <Activity className="w-3 h-3" />
-                        </div>
-                        <div>
-                          <p className="text-xs font-black text-slate-900 uppercase">Classic Critical Illness</p>
-                          <p className="text-[9px] text-slate-500 font-medium">Protection for {CLASSIC_CI_DISEASES.length} critical diseases</p>
-                        </div>
-                      </div>
-                      <div className={cn(
-                        "w-4 h-4 rounded-full border-2 flex items-center justify-center transition-all",
-                        input.hasCIClassic ? "bg-emerald-600 border-emerald-600" : "border-slate-300"
-                      )}>
-                        {input.hasCIClassic && <Check className="w-2.5 text-white" strokeWidth={3} />}
-                      </div>
-                    </button>
-
-                    <button 
-                      type="button"
-                      disabled={!isStep6Complete}
-                      onClick={() => {
-                        const newValue = !input.hasCIStandard;
-                        handleInputChange('hasCIStandard', newValue);
-                        if (newValue) handleInputChange('hasCIClassic', false);
-                      }}
-                      className={cn(
-                        "p-2.5 rounded-xl border transition-all text-left flex items-center justify-between cursor-pointer",
-                        input.hasCIStandard 
-                          ? "bg-amber-50 border-amber-500 shadow-sm" 
-                          : "bg-white border-slate-200 hover:bg-slate-50"
-                      )}
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <div className={cn(
-                          "w-6 h-6 rounded-full flex items-center justify-center transition-all text-xs",
-                          input.hasCIStandard ? "bg-amber-600 text-white" : "bg-slate-100 text-slate-500"
-                        )}>
-                          <Shield className="w-3 h-3" />
-                        </div>
-                        <div>
-                          <p className="text-xs font-black text-slate-900 uppercase">Standard Critical Illness</p>
-                          <p className="text-[9px] text-slate-500 font-medium">{MINOR_CI_DISEASES.length} minor and {MAJOR_CI_DISEASES.length} major illnesses</p>
-                        </div>
-                      </div>
-                      <div className={cn(
-                        "w-4 h-4 rounded-full border-2 flex items-center justify-center transition-all",
-                        input.hasCIStandard ? "bg-amber-600 border-amber-600" : "border-slate-300"
-                      )}>
-                        {input.hasCIStandard && <Check className="w-2.5 text-white" strokeWidth={3} />}
-                      </div>
-                    </button>
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  <span className={labelCls}>Calculation Goal *</span>
+                  <div className="grid grid-cols-2 gap-1.5 rounded-[14px] bg-[#f3f5f7] p-1.5">
+                    {([['SumAssured', 'Sum Assured'], ['Premium', 'Premium']] as const).map(([mode, text]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => handleInputChange('inputMode', mode)}
+                        className={cn(
+                          'rounded-[10px] py-2.5 text-[13px] sm:text-sm font-bold transition-all cursor-pointer',
+                          input.inputMode === mode ? 'bg-[#fdeee3] text-[#1c2b3a] shadow-sm' : 'text-[#5b6773] hover:bg-white'
+                        )}
+                      >
+                        {text}
+                      </button>
+                    ))}
                   </div>
                 </div>
               )}
-            </div>
 
-              </div>
-            {/* RIGHT COLUMN: SDPP COMBO SETTINGS */}
-            {wizardStep === 3 && isComboEnabled && !isSDPP && (
-              <AnimatePresence>
-                <motion.div
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: 10 }}
-                  className="lg:col-span-6 2xl:col-span-5 bg-slate-50/90 rounded-2xl p-4 sm:p-5 border border-slate-200 space-y-3.5"
-                >
-                  <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-7 h-7 rounded-full bg-brand-primary text-white flex items-center justify-center font-black text-xs">
-                        P2
-                      </div>
-                      <div>
-                        <span className="text-[9px] uppercase font-bold text-brand-primary tracking-widest block">Policy 2 (Combo)</span>
-                        <h3 className="text-xs md:text-sm font-black text-slate-900 uppercase tracking-wider">
-                          Shanta SDPP Package
-                        </h3>
-                      </div>
-                    </div>
-                    {input.term > 0 && (
-                      <span className="text-[10px] font-mono font-bold uppercase bg-white text-slate-700 px-3 py-1 rounded-full border border-slate-200">
-                        Term: {input.term} Yrs
-                      </span>
-                    )}
+              <div className="grid grid-cols-2 gap-x-3 gap-y-4 sm:gap-x-4">
+                <div className="space-y-1.5 min-w-0">
+                  <label className={labelCls}>Term (Years) *</label>
+                  <div className="relative">
+                    <select
+                      aria-label="Term in years"
+                      value={input.term}
+                      onChange={e => handleInputChange('term', Number(e.target.value))}
+                      className={cn(selectCls, validationErrors.term && 'ring-2 ring-red-400')}
+                    >
+                      <option value={0} disabled>Select term</option>
+                      {currentRules.terms.map((t: number) => <option key={t} value={t}>{t}</option>)}
+                    </select>
+                    <ChevronDown className="w-4 h-4 text-[#7a8694] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   </div>
-
-                  {/* COMBO STEP 1: SDPP PLAN CATEGORY */}
-                  <div className={cn(
-                    "p-3.5 rounded-2xl border transition-all duration-300 space-y-2.5",
-                    isComboStep1Complete
-                      ? "bg-emerald-50/30 border-emerald-300/80"
-                      : "bg-white border-brand-primary/30 ring-2 ring-brand-primary/10 shadow-sm"
-                  )}>
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span className={cn(
-                          "w-5 h-5 rounded-full text-[10px] font-black flex items-center justify-center",
-                          isComboStep1Complete ? "bg-emerald-600 text-white" : "bg-brand-primary text-white"
-                        )}>
-                          {isComboStep1Complete ? <Check className="w-3 h-3 stroke-[3]" /> : "1"}
-                        </span>
-                        <h4 className="text-xs font-black uppercase text-slate-900 tracking-wider">
-                          SDPP Plan Category
-                        </h4>
-                      </div>
-                      {isComboStep1Complete && <span className="text-[10px] font-bold text-emerald-600 uppercase">Completed</span>}
-                    </div>
-
-                    <div className="grid grid-cols-3 gap-2 pt-0.5">
-                      {(['Elite', 'Signature', 'Prime'] as SDPPPlan[]).map(p => (
-                        <button
-                          key={p}
-                          type="button"
-                          onClick={() => setComboSdppPlan(p)}
-                          className={cn(
-                            "py-2 rounded-full border text-xs font-black uppercase transition-all cursor-pointer",
-                            comboSdppPlan === p 
-                              ? "bg-brand-primary text-white border-brand-primary shadow-sm" 
-                              : "bg-white border-slate-200 text-slate-700 hover:bg-slate-100"
-                          )}
-                        >
-                          {p}
-                        </button>
+                  {validationErrors.term && <p className="text-[11px] text-red-500 font-bold">{validationErrors.term}</p>}
+                </div>
+                <div className="space-y-1.5 min-w-0">
+                  <label className={labelCls}>Payment Mode *</label>
+                  <div className="relative">
+                    <select
+                      aria-label="Payment Mode"
+                      value={input.paymentMethod || ''}
+                      onChange={e => handleInputChange('paymentMethod', e.target.value)}
+                      className={selectCls}
+                    >
+                      <option value="" disabled>Select mode</option>
+                      {FREQUENCIES.filter(f => isSinglePremiumProduct ? f === 'Single' : f !== 'Single').map(f => (
+                        <option key={f} value={f}>{f}</option>
                       ))}
-                    </div>
+                    </select>
+                    <ChevronDown className="w-4 h-4 text-[#7a8694] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   </div>
+                </div>
 
-                  {/* COMBO STEP 2: DEPOSIT MODE & DEPOSIT AMOUNT */}
-                  <div className={cn(
-                    "p-3.5 rounded-2xl border transition-all duration-300 space-y-2.5",
-                    !isComboStep1Complete
-                      ? "bg-slate-50/40 border-slate-200/60 opacity-35 pointer-events-none cursor-not-allowed filter blur-[0.2px] select-none"
-                      : isComboStep2Complete
-                      ? "bg-emerald-50/30 border-emerald-300/80 opacity-100"
-                      : "bg-white border-brand-primary/30 ring-2 ring-brand-primary/10 shadow-sm opacity-100"
-                  )}>
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span className={cn(
-                          "w-5 h-5 rounded-full text-[10px] font-black flex items-center justify-center",
-                          isComboStep2Complete ? "bg-emerald-600 text-white" : "bg-brand-primary text-white"
-                        )}>
-                          {isComboStep2Complete ? <Check className="w-3 h-3 stroke-[3]" /> : "2"}
-                        </span>
-                        <h4 className="text-xs font-black uppercase text-slate-900 tracking-wider">
-                          Deposit Mode & Deposit Amount
-                        </h4>
-                      </div>
-                      {!isComboStep1Complete && <span className="text-[10px] font-bold text-slate-400 uppercase">Select Plan Category First</span>}
-                      {isComboStep2Complete && <span className="text-[10px] font-bold text-emerald-600 uppercase">Completed</span>}
-                    </div>
-
-                    <div className="space-y-3 pt-0.5">
-                      {/* Deposit Mode - Preselected based on Primary Plan Premium Method */}
-                      <div className="space-y-1">
-                        <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center justify-between">
-                          <span>Deposit Mode</span>
-                          <span className="text-[9px] text-brand-primary font-bold lowercase italic">Synced with Policy 1</span>
-                        </label>
-                        <div className="w-full bg-slate-100 border border-slate-200 rounded-full px-4 py-2 text-xs font-bold text-slate-800 flex items-center justify-between">
-                          <span className="font-black text-brand-primary uppercase">{comboSdppPaymentMethod || 'Monthly'} Deposit</span>
-                          <span className="text-[9px] bg-brand-primary/10 text-brand-primary border border-brand-primary/20 px-2 py-0.5 rounded-full uppercase font-bold">Auto-filled</span>
-                        </div>
-                      </div>
-
-                      {/* Deposit Amount - Filled by user */}
-                      <div className="space-y-1">
-                        <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                          {comboSdppPaymentMethod || 'Monthly'} Deposit Amount
-                        </label>
-                        <div className="relative">
-                          <input
-                            type="number"
-                            inputMode="numeric"
-                            disabled={!isComboStep1Complete}
-                            value={comboSdppDeposit || ''}
-                            onChange={(e) => setComboSdppDeposit(e.target.value === '' ? 0 : Math.max(0, Number(e.target.value)))}
-                            placeholder="Enter deposit amount (BDT)"
-                            className="w-full bg-white border border-slate-200 rounded-full px-4 py-2 text-xs sm:text-sm font-mono font-black text-slate-900 outline-none focus:border-brand-primary"
-                          />
-                          <span className="absolute right-4 top-1/2 -translate-y-1/2 text-[10px] font-black text-slate-400 uppercase">BDT</span>
-                        </div>
-                        {validationErrors.comboSdppDeposit && (
-                          <p className="text-[10px] text-red-500 font-bold italic px-2">{validationErrors.comboSdppDeposit}</p>
-                        )}
-                      </div>
-                    </div>
+                <div className="space-y-1.5 min-w-0">
+                  <label className={labelCls} htmlFor="pp-amount">
+                    {isSDPP ? `${input.paymentMethod || 'Monthly'} Deposit (Tk) *` : input.inputMode === 'Premium' ? 'Target Premium (Tk) *' : 'Sum Assured (Tk) *'}
+                  </label>
+                  <input
+                    id="pp-amount"
+                    type="number"
+                    inputMode="numeric"
+                    value={input.inputMode === 'SumAssured' && !isSDPP ? (input.sumAssured === 0 ? '' : input.sumAssured) : (input.targetPremium === 0 ? '' : input.targetPremium)}
+                    onChange={e => {
+                      const val = e.target.value === '' ? 0 : Number(e.target.value);
+                      if (input.inputMode === 'SumAssured' && !isSDPP) handleInputChange('sumAssured', val);
+                      else handleInputChange('targetPremium', val);
+                    }}
+                    placeholder="Enter amount"
+                    className={cn(fieldCls, (validationErrors.sumAssured || validationErrors.targetPremium) && 'ring-2 ring-red-400')}
+                  />
+                  {!isSDPP && input.inputMode === 'Premium' && input.sumAssured > 0 && (
+                    <p className="text-[11px] font-semibold text-[#7a8694]">Sum Assured: Tk {new Intl.NumberFormat('en-IN').format(input.sumAssured)}</p>
+                  )}
+                  {(validationErrors.sumAssured || validationErrors.targetPremium) && (
+                    <p className="text-[11px] text-red-500 font-bold">{validationErrors.sumAssured || validationErrors.targetPremium}</p>
+                  )}
+                </div>
+                <div className="space-y-1.5 min-w-0">
+                  <label className={labelCls}>Gender *</label>
+                  <div className="relative">
+                    <select aria-label="Gender" value={input.gender || ''} onChange={e => handleInputChange('gender', e.target.value)} className={selectCls}>
+                      <option value="" disabled>Select gender</option>
+                      {GENDERS.map(g => <option key={g} value={g}>{g}</option>)}
+                    </select>
+                    <ChevronDown className="w-4 h-4 text-[#7a8694] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   </div>
+                </div>
 
-                  {/* COMBO STEP 3: DAILY HOSPITAL COVERAGE (ELITE ONLY) */}
-                  {comboSdppPlan === 'Elite' && (
-                    <div className={cn(
-                      "p-3.5 rounded-2xl border transition-all duration-300 space-y-2.5",
-                      !isComboStep2Complete
-                        ? "bg-slate-50/40 border-slate-200/60 opacity-35 pointer-events-none cursor-not-allowed filter blur-[0.2px] select-none"
-                        : isComboStep3Complete
-                        ? "bg-emerald-50/30 border-emerald-300/80 opacity-100"
-                        : "bg-white border-brand-primary/30 ring-2 ring-brand-primary/10 shadow-sm opacity-100"
-                    )}>
-                      {(() => {
-                        const comboMultiplier = comboSdppPaymentMethod === 'Yearly' ? 1 : comboSdppPaymentMethod === 'Half-yearly' ? 2 : comboSdppPaymentMethod === 'Quarterly' ? 4 : 12;
-                        const comboYearlyDeposit = comboSdppDeposit * comboMultiplier;
-                        const comboSumAssured = input.term * comboYearlyDeposit;
-                        const calculatedMaxCap = comboSdppDeposit > 0 ? Math.min(25000, 0.02 * comboSumAssured) : 25000;
-
-                        return (
-                          <>
-                            <div className="flex items-center justify-between">
-                              <div className="flex items-center gap-2">
-                                <span className={cn(
-                                  "w-5 h-5 rounded-full text-[10px] font-black flex items-center justify-center",
-                                  isComboStep3Complete ? "bg-emerald-600 text-white" : "bg-brand-primary text-white"
-                                )}>
-                                  {isComboStep3Complete ? <Check className="w-3 h-3 stroke-[3]" /> : "3"}
-                                </span>
-                                <h4 className="text-xs font-black uppercase text-slate-900 tracking-wider">
-                                  Daily Hospital Coverage (Elite Only)
-                                </h4>
-                              </div>
-                              {!isComboStep2Complete && <span className="text-[10px] font-bold text-slate-400 uppercase">Enter Deposit First</span>}
-                              {isComboStep3Complete && <span className="text-[10px] font-bold text-emerald-600 uppercase">Completed</span>}
-                            </div>
-
-                            <div className="space-y-1 pt-0.5">
-                              <div className="flex justify-between items-center px-1">
-                                <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Hospital Daily Allowance</label>
-                                <span className="text-[9px] text-brand-primary font-bold">Max ৳{calculatedMaxCap.toLocaleString()}</span>
-                              </div>
-                              <div className="relative">
-                                <input
-                                  type="number"
-                                  min={1000}
-                                  max={calculatedMaxCap}
-                                  disabled={!isComboStep2Complete}
-                                  value={comboSdppDailyHospitalCoverage || ''}
-                                  onChange={(e) => setComboSdppDailyHospitalCoverage(e.target.value === '' ? 0 : Number(e.target.value))}
-                                  placeholder={`Min 1k - Max ৳${calculatedMaxCap.toLocaleString()}`}
-                                  className="w-full bg-white border border-slate-200 rounded-full px-4 py-2 text-xs font-mono font-bold text-slate-800 outline-none focus:border-brand-primary"
-                                />
-                                <span className="absolute right-4 top-1/2 -translate-y-1/2 text-[10px] font-black text-slate-400 uppercase">BDT/Day</span>
-                              </div>
-                            </div>
-                          </>
-                        );
-                      })()}
+                {selectedProductId.startsWith('scep') && (
+                  <>
+                    <div className="space-y-1.5 min-w-0">
+                      <label className={labelCls}>Child Date Of Birth *</label>
+                      <DateInputDMY ariaLabel="Child Date of Birth" value={input.childDob || ''} onChange={handleChildDob} className={fieldCls} />
                     </div>
-                  )}
-
-                  {sdppComboData && comboExtraPremium(sdppComboData) > 0 && (
-                    <div className="p-3.5 rounded-2xl border border-brand-primary/30 bg-brand-primary/5 space-y-1.5 text-xs font-bold text-slate-700">
-                      <div className="flex justify-between"><span>Basic deposit</span><span className="font-mono">{formatCurrency(comboSdppDeposit || 0)}</span></div>
-                      <div className="flex justify-between"><span>Extra premium (CI + hospital)</span><span className="font-mono">{formatCurrency(comboExtraPremium(sdppComboData))}</span></div>
-                      <div className="flex justify-between border-t border-brand-primary/20 pt-1.5 text-slate-900"><span>SDPP total payable</span><span className="font-mono">{formatCurrency(comboPayablePerPayment(sdppComboData, comboSdppDeposit || 0))}</span></div>
+                    <div className="space-y-1.5 min-w-0">
+                      <label className={labelCls} htmlFor="pp-child-age">Child Age</label>
+                      <input
+                        id="pp-child-age"
+                        type="text"
+                        inputMode="numeric"
+                        aria-label="Child age in years"
+                        value={childAgeText}
+                        placeholder="e.g. 8"
+                        onFocus={() => { childAgeFocusedRef.current = true; setChildAgeText(input.childAge ? String(input.childAge) : ''); }}
+                        onBlur={() => { childAgeFocusedRef.current = false; setChildAgeText(childAgeLabel(input.childDob, input.issueDate)); }}
+                        onChange={e => handleChildAgeText(e.target.value)}
+                        className={fieldCls}
+                      />
+                      {validationErrors.childAge && <p className="text-[11px] text-red-500 font-bold">{validationErrors.childAge}</p>}
                     </div>
-                  )}
+                  </>
+                )}
+              </div>
 
-                  {/* COMBO STEP 4: INTEREST RATE (OPTIONAL) */}
-                  <div className={cn(
-                    "p-3.5 rounded-2xl border transition-all duration-300 space-y-2.5",
-                    !isComboStep2Complete
-                      ? "bg-slate-50/40 border-slate-200/60 opacity-35 pointer-events-none cursor-not-allowed filter blur-[0.2px] select-none"
-                      : "bg-white border-slate-200 opacity-100"
-                  )}>
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span className="w-5 h-5 rounded-full bg-slate-300 text-slate-700 text-[10px] font-black flex items-center justify-center">
-                          {comboSdppPlan === 'Elite' ? "4" : "3"}
-                        </span>
-                        <h4 className="text-xs font-black uppercase text-slate-900 tracking-wider">
-                          Interest Rate % (Optional)
-                        </h4>
-                      </div>
-                      <span className="text-[10px] font-bold text-slate-400 uppercase">Optional</span>
-                    </div>
-
-                    <div className="space-y-1 pt-0.5">
-                      <div className="flex justify-between items-center px-1">
-                        <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Custom Return Rate</label>
-                        <span className="text-[9px] text-slate-400 font-bold">Default Range: 7% - 9%</span>
-                      </div>
-                      <div className="relative">
+              {isSDPP && input.sdppPlan === 'Elite' && (() => {
+                const depositFreq = input.paymentMethod || 'Monthly';
+                const yearlyMult = depositFreq === 'Yearly' ? 1 : depositFreq === 'Half-yearly' ? 2 : depositFreq === 'Quarterly' ? 4 : 12;
+                const calculatedSumAssured = (input.targetPremium || 0) * yearlyMult * (input.term || 0);
+                const maxDailyHospital = Math.min(25000, Math.round(calculatedSumAssured * 0.02));
+                const hiPremium = sdppData?.hiModePremium || 0;
+                const ciPremium = sdppData?.ciModePremium || 0;
+                return (
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-2 gap-x-3 gap-y-4 sm:gap-x-4">
+                      <div className="space-y-1.5 min-w-0">
+                        <label className={labelCls} htmlFor="pp-hospital">Daily Hospital Coverage (Tk) *</label>
                         <input
+                          id="pp-hospital"
+                          type="number"
+                          inputMode="numeric"
+                          value={input.dailyHospitalCoverage || ''}
+                          onChange={e => handleInputChange('dailyHospitalCoverage', Number(e.target.value))}
+                          placeholder={`Min 1,000 - Max ${maxDailyHospital > 0 ? maxDailyHospital.toLocaleString('en-IN') : '25,000'}`}
+                          className={fieldCls}
+                        />
+                        <p className="text-[11px] font-medium text-[#7a8694]">Min Tk 1,000 | Max Tk {maxDailyHospital > 0 ? maxDailyHospital.toLocaleString('en-IN') : '25,000'}/day (2% of Sum Assured, max Tk 25,000/day){hiPremium > 0 ? ` | Rider premium +${formatCurrency(hiPremium)} / ${depositFreq}` : ''}</p>
+                      </div>
+                      <div className="space-y-1.5 min-w-0">
+                        <label className={labelCls} htmlFor="pp-rate">Expected Return Rate %</label>
+                        <input
+                          id="pp-rate"
                           type="number"
                           step="0.1"
-                          disabled={!isComboStep2Complete}
-                          value={comboSdppCustomRate}
-                          onChange={(e) => setComboSdppCustomRate(e.target.value === '' ? '' : Math.max(0, Number(e.target.value)))}
-                          placeholder="e.g. 9 (Default 7%-9%)"
-                          className="w-full bg-white border border-slate-200 rounded-full px-4 py-2 text-xs font-mono font-bold text-slate-800 outline-none focus:border-brand-primary"
+                          value={input.customInterestRate || ''}
+                          onChange={e => handleInputChange('customInterestRate', e.target.value === '' ? undefined : Number(e.target.value))}
+                          placeholder="Optional (Default 7% - 9%)"
+                          className={fieldCls}
                         />
-                        <span className="absolute right-4 top-1/2 -translate-y-1/2 text-[10px] font-black text-slate-400 uppercase">%</span>
                       </div>
                     </div>
+                    <div className="flex items-center justify-between gap-3 rounded-[14px] border-[1.5px] border-[#f37021]/40 bg-[#fff6ee] px-4 py-3">
+                      <span className="text-[13px] font-bold">Active Critical Illness Rider (15 Diseases) — included in Elite Plan</span>
+                      <span className="flex-shrink-0 text-[13px] font-extrabold text-[#f37021]">+{formatCurrency(ciPremium)} / {depositFreq}</span>
+                    </div>
                   </div>
-                </motion.div>
-              </AnimatePresence>
-            )}
-          </div>
+                );
+              })()}
 
-          {/* Validation Errors Notice */}
-          {Object.keys(validationErrors).length > 0 && isStep6Complete && (
-            <div className="bg-red-50 border border-red-200 rounded-2xl p-3 space-y-1 text-xs text-red-700">
-              <div className="flex items-center gap-2 font-black text-red-600 uppercase">
+              {!isSDPP && !isSinglePremiumProduct && (
+                <div className="space-y-2.5">
+                  <span className={labelCls}>Choose Supplementaries / Riders</span>
+                  {riders.map(rider => {
+                    const checked = Boolean(input[rider.key]);
+                    return (
+                      <button
+                        key={rider.key}
+                        type="button"
+                        role="checkbox"
+                        aria-checked={checked}
+                        onClick={() => toggleRider(rider.key)}
+                        className={cn(
+                          'flex w-full items-center gap-3 rounded-[14px] border-[1.5px] px-4 py-3.5 text-left transition-all cursor-pointer',
+                          checked ? 'border-[#f37021] bg-[#fff6ee]' : 'border-[#eef1f3] bg-white hover:bg-[#f3f5f7]'
+                        )}
+                      >
+                        <span className={cn('flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-[7px] border-[1.5px]', checked ? 'border-[#f37021] bg-[#f37021] text-white' : 'border-[#c9d2da] text-transparent')}>
+                          <Check className="h-4 w-4" strokeWidth={3.5} />
+                        </span>
+                        <span className="min-w-0 flex-1 text-[13px] sm:text-sm font-bold">{rider.name}</span>
+                        <span className="flex-shrink-0 text-right">
+                          <span className="block text-[13px] sm:text-sm font-extrabold text-[#f37021]">{rider.amount ? `+ ${tk(rider.amount)}` : '—'}</span>
+                          <span className="block text-[10px] font-semibold text-[#7a8694]">{riderMode} Premium</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ) : null}
+
+          {/* SDPP combo fills */}
+          {isComboEnabled && !isSDPP && !isTerm && selectedProductId && (
+            <div className="space-y-4 rounded-[16px] border-[1.5px] border-[#eef1f3] bg-[#fdf8f1] p-4 sm:p-5">
+              <div className="flex items-center justify-between gap-3">
+                <h3 className="text-sm font-extrabold">Shanta SDPP Package (Combo)</h3>
+                {input.term > 0 && <span className="rounded-full bg-white px-3 py-1 text-[11px] font-bold text-[#7a8694]">Term: {input.term} Years</span>}
+              </div>
+              <div className="space-y-1.5">
+                <span className={labelCls}>SDPP Plan Category *</span>
+                <div className="grid grid-cols-3 gap-2 sm:gap-3">
+                  {(['Elite', 'Signature', 'Prime'] as SDPPPlan[]).map(p => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => setComboSdppPlan(p)}
+                      className={cn(
+                        'rounded-[14px] border-[1.5px] px-2 py-3 text-[13px] sm:text-sm font-bold transition-all cursor-pointer flex items-center justify-center gap-1',
+                        comboSdppPlan === p ? 'border-[#9a8f1d] bg-[#f7f8e8]' : 'border-[#eef1f3] bg-white hover:bg-[#f3f5f7]'
+                      )}
+                    >
+                      {p}
+                      {comboSdppPlan === p && <Check className="w-3.5 h-3.5 text-[#9a8f1d]" />}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-x-3 gap-y-4 sm:gap-x-4">
+                <div className="space-y-1.5 min-w-0">
+                  <span className={labelCls}>Deposit Mode</span>
+                  <span className={readonlyCls}>{comboSdppPaymentMethod || 'Monthly'} (synced with Policy 1)</span>
+                </div>
+                <div className="space-y-1.5 min-w-0">
+                  <label className={labelCls} htmlFor="pp-combo-deposit">{comboSdppPaymentMethod || 'Monthly'} Deposit Amount (Tk) *</label>
+                  <input
+                    id="pp-combo-deposit"
+                    type="number"
+                    inputMode="numeric"
+                    value={comboSdppDeposit || ''}
+                    onChange={e => setComboSdppDeposit(e.target.value === '' ? 0 : Math.max(0, Number(e.target.value)))}
+                    placeholder="Enter deposit amount"
+                    className={fieldCls}
+                  />
+                  {validationErrors.comboSdppDeposit && <p className="text-[11px] text-red-500 font-bold">{validationErrors.comboSdppDeposit}</p>}
+                </div>
+                {comboSdppPlan === 'Elite' && (() => {
+                  const comboMultiplier = comboSdppPaymentMethod === 'Yearly' ? 1 : comboSdppPaymentMethod === 'Half-yearly' ? 2 : comboSdppPaymentMethod === 'Quarterly' ? 4 : 12;
+                  const calculatedMaxCap = comboSdppDeposit > 0 ? Math.min(25000, 0.02 * input.term * comboSdppDeposit * comboMultiplier) : 25000;
+                  return (
+                    <div className="space-y-1.5 min-w-0">
+                      <label className={labelCls} htmlFor="pp-combo-hospital">Daily Hospital Coverage (Tk/Day) *</label>
+                      <input
+                        id="pp-combo-hospital"
+                        type="number"
+                        inputMode="numeric"
+                        min={1000}
+                        max={calculatedMaxCap}
+                        value={comboSdppDailyHospitalCoverage || ''}
+                        onChange={e => setComboSdppDailyHospitalCoverage(e.target.value === '' ? 0 : Number(e.target.value))}
+                        placeholder={`Min 1,000 - Max ${calculatedMaxCap.toLocaleString('en-IN')}`}
+                        className={fieldCls}
+                      />
+                    </div>
+                  );
+                })()}
+                <div className="space-y-1.5 min-w-0">
+                  <label className={labelCls} htmlFor="pp-combo-rate">Interest Rate %</label>
+                  <input
+                    id="pp-combo-rate"
+                    type="number"
+                    step="0.1"
+                    value={comboSdppCustomRate}
+                    onChange={e => setComboSdppCustomRate(e.target.value === '' ? '' : Math.max(0, Number(e.target.value)))}
+                    placeholder="Optional (Default 7% - 9%)"
+                    className={fieldCls}
+                  />
+                </div>
+              </div>
+              {sdppComboData && comboExtraPremium(sdppComboData) > 0 && (
+                <div className="space-y-1.5 rounded-[14px] bg-white px-4 py-3 text-[13px] font-semibold">
+                  <div className="flex justify-between"><span>Basic deposit</span><span>{formatCurrency(comboSdppDeposit || 0)}</span></div>
+                  <div className="flex justify-between"><span>Extra premium (CI + hospital)</span><span>{formatCurrency(comboExtraPremium(sdppComboData))}</span></div>
+                  <div className="flex justify-between border-t border-[#eef1f3] pt-1.5 font-extrabold"><span>SDPP total payable</span><span>{formatCurrency(comboPayablePerPayment(sdppComboData, comboSdppDeposit || 0))}</span></div>
+                </div>
+              )}
+              {validationErrors.comboSdpp && <p className="text-[11px] text-red-500 font-bold">{validationErrors.comboSdpp}</p>}
+            </div>
+          )}
+
+          {Object.keys(validationErrors).length > 0 && missing.length === 0 && (
+            <div className="rounded-[14px] border border-red-200 bg-red-50 p-3.5 space-y-1 text-xs text-red-700">
+              <div className="flex items-center gap-2 font-extrabold text-red-600">
                 <AlertCircle className="w-4 h-4" />
                 <span>Configuration Warning</span>
               </div>
@@ -1766,49 +1341,75 @@ export default function Calculator() {
             </div>
           )}
 
-          {/* Bottom Action Bar */}
-          <div className="border-t border-slate-200 pt-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
-            
-            {/* Left Metric Display */}
-            <div className="flex items-baseline gap-2">
-              <span className="text-xs font-black uppercase text-slate-600 tracking-wider">
-                Total Premium ({input.paymentMethod ? input.paymentMethod.toUpperCase() : '---'}):
-              </span>
-              <span className="text-2xl sm:text-3xl font-black font-mono text-cyan-600 tracking-tight">
-                {formatCurrency(totalPayableAmount)}
-              </span>
-            </div>
-
-            {/* Right Action Buttons */}
-            <div className="flex items-center gap-3 justify-end">
-              <button 
+          {/* Calculate -> premium bar -> Illustration Preview */}
+          <div className="space-y-3 border-t border-[#eef1f3] pt-4">
+            <button
+              type="button"
+              onClick={handleCalculate}
+              disabled={!canCalculate}
+              className={cn(
+                'w-full rounded-[14px] px-7 py-4 text-sm sm:text-base font-extrabold transition-all flex items-center justify-center gap-2',
+                canCalculate
+                  ? 'bg-[linear-gradient(90deg,#9a8f1d,#b3a50f)] text-white shadow-[0_8px_20px_rgba(154,143,29,0.25)] hover:opacity-95 active:scale-[0.99] cursor-pointer'
+                  : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+              )}
+            >
+              Calculate
+            </button>
+            {!canCalculate && missing.length > 0 && (
+              <p className="text-center text-[11px] font-semibold text-[#7a8694]">Please fill: {missing.join(', ')}</p>
+            )}
+            <div className="flex justify-end">
+              <button
                 type="button"
                 onClick={handleReset}
-                className="rounded-full px-5 py-2.5 bg-slate-900 text-white font-bold text-xs uppercase tracking-wider hover:bg-slate-800 cursor-pointer transition-all shadow-md flex items-center gap-1.5"
+                className="rounded-[14px] px-4 py-2 bg-white border-[1.5px] border-[#eef1f3] text-[11px] font-bold uppercase tracking-wider hover:bg-[#f3f5f7] cursor-pointer transition-all flex items-center gap-1.5"
               >
                 <X className="w-3.5 h-3.5" />
                 Reset
               </button>
-
-              <button 
-                onClick={() => { if (wizardStep < 3) setWizardStep((wizardStep+1) as 1|2|3); else { setPreviewSection('quotation'); setAppState('results'); } }}
-                disabled={(wizardStep === 1 && !isStep1Complete) || (wizardStep === 2 && !isStep6Complete) || (wizardStep === 3 && (!isStep6Complete || !isComboFullyComplete || Object.keys(validationErrors).length > 0))}
-                className={cn(
-                  "rounded-full px-7 py-3 font-black text-xs sm:text-sm uppercase tracking-wider transition-all flex items-center gap-2 cursor-pointer shadow-lg",
-                  ((wizardStep === 1 && !isStep1Complete) || (wizardStep === 2 && !isStep6Complete) || (wizardStep === 3 && (!isStep6Complete || !isComboFullyComplete || Object.keys(validationErrors).length > 0)))
-                    ? "bg-slate-200 text-slate-400 cursor-not-allowed shadow-none"
-                    : "bg-brand-primary text-white hover:bg-brand-primary/90 shadow-brand-primary/25 active:scale-95"
-                )}
-              >
-                {wizardStep < 3 ? 'Next' : 'View Calculation Result'}
-                <ChevronRight className="w-4 h-4" />
-              </button>
             </div>
+
+            {calculatedSignature !== null && (
+              <div ref={premiumCardRef} className={cn('space-y-3', !isCalculated && 'opacity-70')}>
+                <div className="flex items-baseline justify-between gap-4 rounded-[14px] bg-[#eef2d6] px-4 sm:px-5 py-4">
+                  <span className="min-w-0 text-[13px] sm:text-sm font-bold">
+                    {isTerm ? 'Total Payable Amount' : `${input.paymentMethod || 'Yearly'} Premium`}
+                    <span className="block text-[11px] font-semibold text-[#7a8694]">
+                      {planDisplayName}{isTerm ? ` — ${termOption}, ${termPolicyTerm}` : input.term > 0 ? ` — ${input.term} Years` : ''}
+                      {isComboEnabled && !isTerm ? ` + SDPP combo ${formatCurrency(totalPayableAmount - primaryPayable)}` : ''}
+                    </span>
+                  </span>
+                  <span className="flex-shrink-0 text-xl sm:text-2xl font-extrabold text-[#1e4634]">{tk(totalPayableAmount)}</span>
+                </div>
+                {inputsChangedAfterCalculate && (
+                  <p className="text-[11px] font-bold text-[#f37021]">Inputs changed — tap Calculate again to update this premium.</p>
+                )}
+                <button
+                  type="button"
+                  disabled={!isCalculated}
+                  onClick={() => {
+                    if (isTerm) setShowTermPreview(true);
+                    else { setPreviewSection('quotation'); setAppState('results'); }
+                  }}
+                  className={cn(
+                    'w-full rounded-[14px] px-7 py-4 text-sm sm:text-base font-extrabold transition-all flex items-center justify-center gap-2',
+                    isCalculated
+                      ? 'bg-[#f37021] text-white shadow-[0_10px_24px_rgba(243,112,33,0.35)] hover:opacity-95 active:scale-[0.99] cursor-pointer'
+                      : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                  )}
+                >
+                  Illustration Preview
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>
     );
   };
+
 
   const renderCompareMode = () => {
     return (
@@ -3266,7 +2867,7 @@ export default function Calculator() {
               ['income', 'Income Calculator'],
               ['tax', 'Tax Calculator'],
               ['sdpp', 'SDPP Calculator']
-            ] as const).map(([key, label]) => <button key={key} type="button" role="menuitem" onClick={() => { setActiveCalculator(key); setCalculatorMenuOpen(false); }} className={cn('flex w-full items-center justify-between rounded-lg px-3 py-3 text-left text-sm font-semibold transition-colors', activeCalculator === key ? 'bg-[#f3f1df] text-[#776d17]' : 'text-brand-text hover:bg-[#f5f6ef]')}>{label}{activeCalculator === key && <Check className="h-4 w-4" />}</button>)}
+            ] as const).map(([key, label]) => <button key={key} type="button" role="menuitem" onClick={() => { setActiveCalculator(key); setCalculatorMenuOpen(false); }} className={cn('flex w-full items-center justify-between rounded-lg px-3 py-3 text-left text-sm font-semibold transition-colors', activeCalculator === key ? 'bg-[#fdeee3] text-[#1c2b3a]' : 'text-brand-text hover:bg-[#f5f6ef]')}>{label}{activeCalculator === key && <Check className="h-4 w-4" />}</button>)}
           </div>}
         </div>
       </header>
@@ -3318,9 +2919,9 @@ export default function Calculator() {
                     exit={{ opacity: 0 }}
                     className="w-full"
                   >
-                    <div className="flex items-center justify-between mb-5"><button onClick={() => {setAppState('inputs');setWizardStep(3);}} className="flex items-center gap-2 rounded-xl border border-[#e5e8df] bg-white px-3 py-2 text-sm"><ArrowLeft className="w-4 h-4"/> Back</button><h2 className="text-lg font-bold text-brand-text">Quotation Preview</h2><span className="w-14"/></div>
-                    <div className="grid grid-cols-4 gap-2 mb-5 rounded-2xl border border-[#e5e8df] bg-white p-2">
-                      {([{id:'quotation',label:'Quotation',Icon:FileText},{id:'term',label:'Term Comparison',Icon:BarChart3},{id:'policy',label:'Policy Comparison',Icon:ArrowLeftRight},{id:'liquidity',label:'Liquidity',Icon:Activity}] as const).map(({id,label,Icon})=><button key={id} type="button" onClick={()=>{setPreviewSection(id);setLiquidityDetails(false);}} className={cn('min-h-16 flex flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-[10px] sm:text-xs font-semibold',previewSection===id?'bg-brand-primary text-white':'bg-[#f7f8ef] text-brand-text')}><Icon className="w-5 h-5"/><span className="text-center leading-tight">{label}</span></button>)}
+                    <div className="flex items-center justify-between mb-5"><button onClick={() => setAppState('inputs')} className="flex items-center gap-2 rounded-xl border border-[#e5e8df] bg-white px-3 py-2 text-sm"><ArrowLeft className="w-4 h-4"/> Back</button><h2 className="text-lg font-bold text-brand-text">Quotation Preview</h2><span className="w-14"/></div>
+                    <div className="grid grid-cols-4 gap-2 mb-5 rounded-[20px] border-[1.5px] border-[#eef1f3] bg-white p-2 shadow-[0_6px_18px_rgba(28,43,58,0.05)]">
+                      {([{id:'quotation',label:'Quotation',Icon:FileText},{id:'term',label:'Term Comparison',Icon:BarChart3},{id:'policy',label:'Policy Comparison',Icon:ArrowLeftRight},{id:'liquidity',label:'Liquidity',Icon:Activity}] as const).map(({id,label,Icon})=><button key={id} type="button" onClick={()=>{setPreviewSection(id);setLiquidityDetails(false);}} className={cn('min-h-16 flex flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-[10px] sm:text-xs font-semibold',previewSection===id?'bg-[#fdeee3] text-[#1c2b3a]':'bg-[#f3f5f7] text-[#5b6773]')}><Icon className="w-5 h-5"/><span className="text-center leading-tight">{label}</span></button>)}
                     </div>
                     {previewSection === 'quotation' ? (<>
 
@@ -3330,7 +2931,7 @@ export default function Calculator() {
                         const youGet = isSDPP ? null : (selectedProduct.maturityValue || input.sumAssured);
                         const deathCover = isSDPP ? null : (selectedProductId === 'sspe' ? (selectedProduct.maturityValue || input.sumAssured) : input.sumAssured);
                         return (
-                          <div className="rounded-2xl border border-[#e5e8df] bg-white p-5 mb-4">
+                          <div className="rounded-[20px] border-2 border-[#f37021] bg-white p-5 mb-4 shadow-[0_6px_18px_rgba(28,43,58,0.05)]">
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-center">
                               <div><div className="text-[10px] font-black uppercase tracking-widest text-slate-400">You Pay (Total)</div><div className="text-xl font-black font-mono text-brand-text">{formatCurrency(youPay)}</div><div className="text-[10px] text-slate-400">{input.paymentMethod} x {installments} over {input.term} years</div></div>
                               <div><div className="text-[10px] font-black uppercase tracking-widest text-slate-400">You Receive at Maturity</div><div className="text-xl font-black font-mono text-brand-primary">{isSDPP ? `${formatCurrency(sdppData?.maturity7 || 0)} - ${formatCurrency(sdppData?.maturity9 || 0)}` : formatCurrency(youGet || 0)}</div><div className="text-[10px] text-slate-400">{isSDPP ? 'Projected at 7% - 9% crediting rates - NOT guaranteed' : selectedProductId.startsWith('s3pp') || selectedProductId.startsWith('s4pp') ? 'Total of all stage payments incl. final payment' : 'As per policy table'}</div></div>
@@ -3391,6 +2992,25 @@ export default function Calculator() {
         projectionData={projectionData}
       />
 
+      {showTermPreview && isTerm && (() => {
+        const total = termPremium(input.age, termOption, termPolicyTerm);
+        if (total === null) return null;
+        return (
+          <TermAssurancePreview
+            onClose={() => setShowTermPreview(false)}
+            data={{
+              customerName: input.name || undefined,
+              mobile: input.phone || undefined,
+              dob: input.dob,
+              age: input.age,
+              issueDate: input.issueDate,
+              option: termOption,
+              policyTerm: termPolicyTerm,
+              breakdown: termBreakdown(total),
+            }}
+          />
+        );
+      })()}
 
     </div>
   );

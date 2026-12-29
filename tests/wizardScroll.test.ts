@@ -7,22 +7,11 @@ import path from 'node:path';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const calculator = readFileSync(path.join(root, 'src/components/Calculator.tsx'), 'utf8');
 
-// Mahadi 2026-12-13: each wizard step (About you -> Your plan ->
-// Extra cover) must open from the top of the page; the previous
-// step's scroll position must not carry over.
-test('wizard step change scrolls instantly to the top of the page', () => {
-  assert.ok(
-    calculator.includes("window.scrollTo({ top: 0, behavior: 'auto' })"),
-    'step change must scroll to top instantly (auto, not smooth)',
-  );
-  assert.ok(
-    calculator.includes('}, [wizardStep]);'),
-    'scroll effect must run on wizardStep change (Next, Back, step-bar)',
-  );
-  assert.ok(
-    calculator.includes('wizardStepMountedRef'),
-    'first mount must be skipped so initial render is untouched',
-  );
+// Mahadi 2026-12-30: the 3-step wizard became one screenshot-style input
+// section, so there is no wizard step state or step-change scroll left.
+test('wizard is replaced by the single input section', () => {
+  assert.ok(!calculator.includes('wizardStep'), 'no wizard step state remains');
+  assert.ok(calculator.includes('Single screenshot-style input section'), 'single input section present');
 });
 
 test('appState scroll behaviour is unchanged', () => {
