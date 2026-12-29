@@ -267,14 +267,14 @@ for (const scenario of ['elite', 'prime', 'signature', 'long', 'combo', 'single'
     }
     if (scenario === 'elite') {
       expect(content).toContain('Tk 15,87,941');
-      expect(content).toContain('Tk 19,17,211');
-      expect(content).toContain('Tk 21,69,896');
+      expect(content).toContain('Tk 19,17,219');
+      expect(content).toContain('Tk 21,69,904');
     }
     if (scenario === 'combo') {
       expect(content).toContain('COMBO PACKAGE');
       expect(content).not.toContain('10% custom rate');
       expect(content).toContain('BDT 40,216'); // combined: 10,216 monthly + 30,000 quarterly deposit
-      expect(content).toContain('BDT 34,51,069'); // accumulated maturity at 7% SDPP scenario
+      expect(content).toContain('BDT 34,50,538'); // accumulated maturity at 7% SDPP scenario
     }
   });
 }

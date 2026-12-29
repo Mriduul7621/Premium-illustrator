@@ -15,7 +15,7 @@ for (const plan of ['elite', 'signature', 'prime']) {
       const content = JSON.stringify(policy);
       assert.match(content, /At 7% crediting rate/);
       assert.match(content, /At 9% crediting rate/);
-      assert.match(content, /7% assumed rate/);
+      assert.match(content, /8% assumed rate/);
       assert.equal(policy.schedules[0].rows.length, options.input.term);
       if (plan !== 'elite') assert.doesNotMatch(content, /Critical illness coverage|Hospital coverage/);
       if (plan === 'prime') assert.match(content, /Current account value or Paid Basic premium/);

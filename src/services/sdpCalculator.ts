@@ -1,7 +1,7 @@
 import { CalculationInput, SDPPResult } from '../data/types';
 
 // Single source of truth for illustration labels and calculation assumptions.
-export const SDPP_ILLUSTRATION_RATES = { lower: 7, higher: 9, projection: 7 } as const;
+export const SDPP_ILLUSTRATION_RATES = { lower: 7, higher: 9, projection: 8 } as const;
 
 // Rate Tables & Constants for SDPP
 export const PREMIUM_CHARGE_SCALE: Record<number, Record<number, number>> = {
@@ -96,9 +96,27 @@ export const CIC_FEMALE: Record<number, number[]> = {
 
 export const HI_TABLE: Record<number, number[]> = {
   18: [745, 766, 775, 782, 790, 798, 806, 814, 822, 830, 839],
+  19: [745, 766, 775, 782, 790, 798, 806, 814, 822, 830, 839],
   20: [745, 766, 775, 783, 790, 798, 806, 814, 822, 831, 839],
+  21: [745, 766, 775, 783, 791, 798, 806, 814, 823, 831, 839],
+  22: [745, 766, 775, 783, 791, 799, 807, 815, 823, 831, 839],
+  23: [746, 766, 775, 783, 791, 799, 807, 815, 823, 831, 839],
+  24: [746, 766, 775, 783, 791, 799, 807, 815, 823, 831, 839],
   25: [746, 766, 775, 783, 791, 799, 807, 815, 823, 831, 839],
+  26: [746, 766, 775, 783, 791, 799, 807, 815, 823, 831, 839],
+  27: [746, 766, 775, 783, 791, 799, 807, 815, 823, 831, 839],
+  28: [746, 766, 775, 783, 791, 799, 807, 815, 823, 831, 840],
+  29: [746, 766, 775, 783, 791, 799, 807, 815, 823, 831, 840],
   30: [746, 766, 775, 783, 791, 799, 807, 815, 823, 831, 840],
+  31: [746, 766, 775, 783, 791, 799, 807, 815, 823, 831, 840],
+  32: [746, 766, 775, 783, 791, 799, 807, 815, 823, 831, 840],
+  33: [746, 766, 775, 783, 791, 799, 807, 815, 823, 831, 840],
+  34: [746, 766, 775, 783, 791, 799, 807, 815, 823, 831, 840],
+  35: [746, 766, 775, 783, 791, 799, 807, 815, 823, 831, 840],
+  36: [746, 766, 775, 783, 791, 799, 807, 815, 823, 831, 840],
+  37: [746, 766, 775, 783, 791, 799, 807, 815, 823, 831, 840],
+  38: [746, 766, 775, 783, 791, 799, 807, 815, 823, 831, 840],
+  39: [746, 766, 775, 783, 791, 799, 807, 815, 823, 831, 840],
   40: [746, 766, 775, 783, 791, 799, 807, 815, 823, 831, 842],
   41: [746, 766, 775, 783, 791, 803, 811, 819, 827, 835, 859],
   42: [746, 766, 778, 786, 795, 812, 820, 833, 841, 852, 880],
@@ -250,7 +268,7 @@ export const runSDPPCalculations = (inputs: CalculationInput): SDPPResult => {
   // Rider Premium (Constant throughout the term, not invested)
   const riderTerm = Math.max(0, Math.min(pTerm, 15, 60 - age));
   
-  const ciCoverageValue = !isPrimeOrSignature ? (Number(ciCoverage) || Math.min(0.5 * (annualPremium * pTerm), 3000000)) : 0;
+  const ciCoverageValue = !isPrimeOrSignature ? (Number(ciCoverage) || Math.min(0.5 * (annualPremium * pTerm), 1500000)) : 0;
   const ciMonthly = !isPrimeOrSignature ? (((ciCoverageValue / 1000) * getCIRate(age, riderTerm, gender)) / 12) : 0;
   const hiMonthly = (!isPrimeOrSignature && Number(dailyHospitalCoverage) >= 1000) ? ((Number(dailyHospitalCoverage) / 1000) * getHIRate(age, riderTerm)) / 12 : 0;
 
@@ -286,35 +304,23 @@ export const runSDPPCalculations = (inputs: CalculationInput): SDPPResult => {
 
     const daysPerMonth = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
+    let premiumsPaidToDate = 0;
     for (let m = 1; m <= targetMonth; m++) {
       const policyYear = Math.ceil(m / 12);
       const attainedAge = age + policyYear - 1;
       const daysInMonth = daysPerMonth[(m - 1) % 12];
 
-      // 1. Plan-Specific Sum Assured (SA) Logic
-      let currentSA = 0;
-      if (isPrime) {
-        const totalBasicPaidToDate = mBasicPremium * Math.min(m, paymentMonths);
-        currentSA = Math.max(totalBasicPaidToDate, av);
-      } else {
-        currentSA = annualPremium * pTerm;
-      }
+      // Standalone SDPP engine: premium collected BOM, Prime Face Amount =
+      // basic premiums paid to date, NAR = max(0, Face Amount - AV).
+      const isDue = (m - 1) % modeMonths === 0;
+      const premiumCollected = m <= paymentMonths && isDue ? mBasicPremium * modeMonths : 0;
+      premiumsPaidToDate += premiumCollected;
+      const allocatedPremium = premiumCollected * (1 - getPremiumChargeRate(policyYear, pTerm));
+      const faceAmount = isPrime ? premiumsPaidToDate : annualPremium * pTerm;
 
-      // 2. Premium Allocation (BOM) — only basic premium enters AV
-      let allocatedPremium = 0;
-      if (m <= paymentMonths) {
-        const isDue = (m - 1) % modeMonths === 0;
-        if (isDue) {
-          allocatedPremium = (mBasicPremium * modeMonths) * (1 - getPremiumChargeRate(policyYear, pTerm));
-        }
-      }
-
-      // 3. Charges
       const adminCharge = getAdminCharge(annualPremium);
       const mortalityRate = getMortalityRate(attainedAge) / 12;
-
-      const balanceForNAR = av - adminCharge;
-      const NAR = Math.max(0, currentSA - balanceForNAR);
+      const NAR = Math.max(0, faceAmount - av);
       const deathBenefitCharge = NAR * mortalityRate;
       const accidentalCharge = (getAccidentalCoverage(annualPremium, pTerm) * AD_APTD_COI_RATE) / 12;
 
@@ -330,6 +336,7 @@ export const runSDPPCalculations = (inputs: CalculationInput): SDPPResult => {
   };
 
   const getCSV = (accountValue: number, month: number) => {
+    if (pTerm === 5 && month === pTerm * 12) return Math.max(0, accountValue);
     const year = Math.ceil(month / 12);
     const table: Record<number, number> = { 1: 1.0, 2: 0.6, 3: 0.3, 4: 0.2, 5: 0.1 };
     const chargePercent = table[year] || 0;
@@ -353,6 +360,7 @@ export const runSDPPCalculations = (inputs: CalculationInput): SDPPResult => {
   const fullYearDays = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
   const projection: SDPPResult['projection'] = [];
   let projAV = 0;
+  let projPremiumsPaid = 0;
   for (let year = 1; year <= pTerm; year++) {
     let yearCharges = 0;
     let yearInterest = 0;
@@ -360,14 +368,15 @@ export const runSDPPCalculations = (inputs: CalculationInput): SDPPResult => {
       const m = (year - 1) * 12 + monthInYear;
       const openingAV = projAV;
       const premiumDeposit = (m - 1) % modeMonths === 0 ? mBasicPremium * modeMonths : 0;
+      projPremiumsPaid += premiumDeposit;
       const premiumFee = premiumDeposit * getPremiumChargeRate(year, pTerm);
       const allocatedPremium = premiumDeposit - premiumFee;
       const adminFee = getAdminCharge(annualPremium);
       const mortalityRate = getMortalityRate(age + year - 1) / 12;
       // Prime death-benefit basis is cumulative basic premiums paid to date
       // (same definition as calculateAV), not a single month's allocation.
-      const currentSA = isPrime ? Math.max(mBasicPremium * m, openingAV) : annualPremium * pTerm;
-      const NAR = Math.max(0, currentSA - (openingAV - adminFee));
+      const faceAmount = isPrime ? projPremiumsPaid : annualPremium * pTerm;
+      const NAR = Math.max(0, faceAmount - openingAV);
       const accidentalCharge = (getAccidentalCoverage(annualPremium, pTerm) * AD_APTD_COI_RATE) / 12;
       const totalCharges = adminFee + NAR * mortalityRate + accidentalCharge;
       const netBase = openingAV - totalCharges;

@@ -14,6 +14,7 @@ import { cn, formatCurrency } from '../lib/utils';
 import { comboExtraPremium, comboPayablePerPayment } from '../lib/comboPremium';
 import { calculatePremiums, calculateSDPPResult, calculateProjection, calculateSAFromPremium, ageNearestBirthday } from '../services/calculator';
 import { runSDPPCalculations } from '../services/sdpCalculator';
+import { maxClientDob, maxChildDob, isClientDobAllowed, isChildDobAllowed, childAgeText as childAgeLiveText } from '../lib/dateRules';
 import { CalculationInput, CalculationResult, PlanFrequency, Gender, SDPPResult, ProjectionRow, SDPPPlan } from '../data/types';
 import { CLASSIC_CI_DISEASES, MINOR_CI_DISEASES, MAJOR_CI_DISEASES, CI_MAJOR_BENEFIT_SHARE_AFTER_MINOR, CI_MAJOR_BENEFIT_SHARE_WITHOUT_MINOR, CI_MINOR_BENEFIT_SHARE, ciCoverageAmount, ciDiseaseLabel } from '../data/ciDiseases';
 import { differenceInYears, parse, format } from 'date-fns';
@@ -324,6 +325,7 @@ export default function Calculator() {
       return;
     }
     const age = Number(digits);
+    if (age < 18) { setInput(prev => ({ ...prev, age: 0, dob: '' })); return; }
     const reference = input.issueDate || new Date().toISOString().split('T')[0];
     const dob = dobFromAge(age, reference);
     setInput(prev => ({ ...prev, age, dob }));
@@ -335,16 +337,7 @@ export default function Calculator() {
   // existing certificate validation.
   const [childAgeText, setChildAgeText] = useState('');
   const childAgeFocusedRef = useRef(false);
-  const childAgeLabel = (childDob?: string, issueDate?: string) => {
-    if (!childDob) return '';
-    const birth = parse(childDob, 'yyyy-MM-dd', new Date());
-    const ref = issueDate ? parse(issueDate, 'yyyy-MM-dd', new Date()) : new Date();
-    const months = (ref.getFullYear() - birth.getFullYear()) * 12 + (ref.getMonth() - birth.getMonth()) - (ref.getDate() < birth.getDate() ? 1 : 0);
-    if (months < 0) return '';
-    if (months < 24) return `${months} months`;
-    const years = Math.floor(months / 12);
-    return `${years} years`;
-  };
+  const childAgeLabel = (childDob?: string, issueDate?: string) => childAgeLiveText(childDob || '', issueDate || '');
   useEffect(() => {
     if (!childAgeFocusedRef.current) setChildAgeText(childAgeLabel(input.childDob, input.issueDate));
   }, [input.childDob, input.issueDate]);
@@ -360,6 +353,7 @@ export default function Calculator() {
     setChildAgeText(digits);
     if (digits === '') { setInput(prev => ({ ...prev, childAge: 0, childDob: '' })); return; }
     const years = Number(digits);
+    if (years < 1) { setInput(prev => ({ ...prev, childAge: 0, childDob: '' })); return; }
     const reference = input.issueDate || new Date().toISOString().split('T')[0];
     setInput(prev => ({ ...prev, childAge: years, childDob: dobFromAge(years, reference) }));
   };
@@ -723,6 +717,28 @@ export default function Calculator() {
     </div>
   );
 
+  // Age-eligible plans only (Mahadi 2026-12-30): DOB bodle selected plan
+  // ineligible hole selection clear.
+  const planAgeRange = (id: string): [number, number] => {
+    if (id === 'sdpp') return [18, 60];
+    if (id === 'shanta_assurance') return [18, 55];
+    if (id.startsWith('scep_single_')) return [21, 55];
+    if (id.startsWith('scep_')) return [21, 55];
+    const r = PLAN_RULES[id]; return r ? [Math.max(18, r.minAge), r.maxAge] : [18, 99];
+  };
+  const eligiblePlans = PLAN_STRUCTURE.filter(item => {
+    if (!input.age) return true;
+    const [lo, hi] = planAgeRange(item.id);
+    return input.age >= lo && input.age <= hi;
+  });
+  useEffect(() => {
+    if (selectedProductId && input.age && !eligiblePlans.some(p => p.id === selectedProductId)) {
+      setSelectedProductId('');
+    }
+  }, [input.age, selectedProductId]);
+  const dobValid = isClientDobAllowed(input.dob, input.issueDate);
+  const planLocked = !dobValid;
+
   // Single screenshot-style input section (Mahadi 2026-12-30): Customer
   // Name, Mobile, Issue Date first, then the prototype proposal-create
   // fills per plan (DOB|Age, Insurance Plan, Term|Payment Mode,
@@ -875,7 +891,7 @@ export default function Calculator() {
             </div>
             <div className="space-y-1.5 min-w-0">
               <label className={labelCls}>{selectedProductId.startsWith('scep_') ? 'Parent Date Of Birth *' : 'Date Of Birth *'}</label>
-              <DateInputDMY ariaLabel={selectedProductId.startsWith('scep_') ? 'Parent Date of Birth' : 'Date of Birth'} value={input.dob} onChange={(iso) => handleInputChange('dob', iso)} className={fieldCls} />
+              <DateInputDMY ariaLabel={selectedProductId.startsWith('scep_') ? 'Parent Date of Birth' : 'Date of Birth'} value={input.dob} max={maxClientDob(input.issueDate)} onChange={(iso) => handleInputChange('dob', iso)} className={fieldCls} />
             </div>
             <div className="space-y-1.5 min-w-0">
               <label className={labelCls} htmlFor="pp-age">Age</label>
@@ -895,9 +911,10 @@ export default function Calculator() {
             </div>
             <div className="col-span-2 space-y-1.5 min-w-0">
               <label className={labelCls}>Insurance Plan *</label>
-              <div className="relative" ref={menuRef}>
+              <div className={cn('relative', planLocked && 'opacity-40 pointer-events-none')} ref={menuRef} aria-disabled={planLocked || undefined}>
                 <button
                   type="button"
+                  disabled={planLocked}
                   onClick={() => setShowPlanMenu(!showPlanMenu)}
                   className={`${fieldCls} flex items-center justify-between text-left cursor-pointer hover:bg-[#fff6ee]`}
                 >
@@ -914,17 +931,13 @@ export default function Calculator() {
                       exit={{ opacity: 0, scale: 0.98 }}
                       className="absolute top-full mt-2 left-0 right-0 bg-white border-[1.5px] border-[#eef1f3] rounded-[16px] shadow-[0_8px_28px_rgba(28,43,58,0.12)] z-[100] py-2 max-h-[320px] overflow-y-auto"
                     >
-                      {PLAN_STRUCTURE.map((item) => {
+                      {eligiblePlans.map((item) => {
                         const isSelected = selectedProductId === item.id;
                         return (
                           <button
                             key={item.id}
                             type="button"
                             onClick={() => {
-                              if (item.id === 'sdpp') {
-                                window.location.assign('https://sdpp-value-projection.vercel.app/');
-                                return;
-                              }
                               setSelectedProductId(item.id);
                               setShowPlanMenu(false);
                               if (item.id === 'shanta_assurance') {
@@ -1103,7 +1116,7 @@ export default function Calculator() {
                   </div>
                 </div>
 
-                <div className="space-y-1.5 min-w-0">
+                <div className={cn('space-y-1.5 min-w-0', !(input.term > 0 && input.paymentMethod) && 'opacity-40 pointer-events-none')}>
                   <label className={labelCls} htmlFor="pp-amount">
                     {isSDPP ? `${input.paymentMethod || 'Monthly'} Deposit (Tk) *` : input.inputMode === 'Premium' ? 'Target Premium (Tk) *' : 'Sum Assured (Tk) *'}
                   </label>
@@ -1127,7 +1140,7 @@ export default function Calculator() {
                     <p className="text-[11px] text-red-500 font-bold">{validationErrors.sumAssured || validationErrors.targetPremium}</p>
                   )}
                 </div>
-                <div className="space-y-1.5 min-w-0">
+                <div className={cn('space-y-1.5 min-w-0', !(input.term > 0 && input.paymentMethod) && 'opacity-40 pointer-events-none')}>
                   <label className={labelCls}>Gender *</label>
                   <div className="relative">
                     <select aria-label="Gender" value={input.gender || ''} onChange={e => handleInputChange('gender', e.target.value)} className={selectCls}>
@@ -1142,7 +1155,7 @@ export default function Calculator() {
                   <>
                     <div className="space-y-1.5 min-w-0">
                       <label className={labelCls}>Child Date Of Birth *</label>
-                      <DateInputDMY ariaLabel="Child Date of Birth" value={input.childDob || ''} onChange={handleChildDob} className={fieldCls} />
+                      <DateInputDMY ariaLabel="Child Date of Birth" value={input.childDob || ''} max={maxChildDob(input.issueDate)} onChange={handleChildDob} className={fieldCls} />
                     </div>
                     <div className="space-y-1.5 min-w-0">
                       <label className={labelCls} htmlFor="pp-child-age">Child Age</label>

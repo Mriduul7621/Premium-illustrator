@@ -10,6 +10,9 @@ interface DateInputDMYProps {
   onChange: (iso: string) => void;
   ariaLabel: string;
   className?: string;
+  /** ISO bounds: picker range + typed dates outside are flagged, never emitted. */
+  min?: string;
+  max?: string;
 }
 
 /**
@@ -18,7 +21,7 @@ interface DateInputDMYProps {
  * for the native picker. A complete but impossible date (e.g. 31/02/1990)
  * is flagged and never emitted.
  */
-export default function DateInputDMY({ value, onChange, ariaLabel, className }: DateInputDMYProps) {
+export default function DateInputDMY({ value, onChange, ariaLabel, className, min, max }: DateInputDMYProps) {
   const [text, setText] = useState(() => formatDateDMY(value));
   const [invalid, setInvalid] = useState(false);
   const pickerRef = useRef<HTMLInputElement>(null);
@@ -42,7 +45,9 @@ export default function DateInputDMY({ value, onChange, ariaLabel, className }: 
       return;
     }
     const iso = parseDateDMY(masked);
-    if (iso) {
+    if (iso && ((min && iso < min) || (max && iso > max))) {
+      setInvalid(true);
+    } else if (iso) {
       setInvalid(false);
       onChange(iso);
     } else {
@@ -94,6 +99,8 @@ export default function DateInputDMY({ value, onChange, ariaLabel, className }: 
         aria-hidden="true"
         tabIndex={-1}
         value={value || ''}
+        min={min}
+        max={max}
         onChange={(e) => {
           setInvalid(false);
           onChange(e.target.value);
