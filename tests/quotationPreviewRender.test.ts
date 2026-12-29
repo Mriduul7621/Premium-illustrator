@@ -225,6 +225,14 @@ test('SDPP preview is the standalone SDPP app view; combo keeps its layout with 
   assert.ok(sdppHtml.includes('Download PDF'), 'SDPP keeps the download button');
   assert.ok(sdppHtml.indexOf('Download PDF') > sdppHtml.indexOf('Benefit Summary'), 'buttons sit at the end for SDPP too');
   assert.ok(sdppHtml.includes('Share'), 'SDPP keeps the Share button');
+  // Mahadi 2026-12-30 redesign order: You Pay (mode-wise) + Insurance
+  // Coverage, Estimated Maturity, Total Premium Paid, Benefit Summary,
+  // Payment Mode Comparison last; native colours, no blue hero.
+  const order = ['You Pay (Monthly)', 'Insurance Coverage', 'Estimated Maturity Value', 'Total Premium Paid', 'Benefit Summary', 'Payment Mode Comparison'];
+  const positions = order.map((label) => sdppHtml.indexOf(label));
+  assert.ok(positions.every((p) => p > -1), 'SDPP redesign sections present');
+  assert.ok(positions.every((p, i) => i === 0 || p > positions[i - 1]), 'SDPP redesign section order');
+  assert.ok(!sdppHtml.includes('#034a91') && !sdppHtml.includes('#0359b3'), 'no blue hero — app-native colours');
   assert.ok(sdppHtml.includes('Tax Rebate (10%)'), 'SDPP shows tax rebate');
   assert.ok(sdppHtml.includes('12,000'), 'SDPP rebate is 10% of the 1,20,000 yearly deposit');
   const comboHtml = renderPreview(comboFixture());
@@ -244,7 +252,7 @@ test('SDPP preview is the standalone SDPP app view; combo keeps its layout with 
   assert.ok(comboHtml.includes(`Up to ${formatCurrency(23569)}`), 'combo total rebate adds both parts');
 });
 
-test('combo preview uses the sample-sheet colours; SDPP uses standalone app blue', () => {
+test('combo preview uses the sample-sheet colours; SDPP uses app-native colours', () => {
   const comboHtml = renderPreview(comboFixture());
   // Sample-sheet palette (Mahadi 2026-12-30): peach header, light-green
   // benefit blocks with orange left bar, deep-green banners, orange accent.
@@ -254,11 +262,13 @@ test('combo preview uses the sample-sheet colours; SDPP uses standalone app blue
   const comboDoc = comboHtml.slice(comboHtml.indexOf('UNOFFICIAL SAMPLE ILLUSTRATION'), comboHtml.indexOf('Generated via'));
   assert.ok(!comboDoc.includes('bg-slate-900'), 'no navy banner left in the combo document');
   assert.ok(!comboDoc.includes('bg-slate-800'), 'no slate inner card left in the combo document');
-  // SDPP preview = standalone SDPP app view: blue maturity hero.
+  // SDPP preview (Mahadi 2026-12-30 redesign): app-native olive/orange/
+  // cream/deep-green, compact — no blue hero.
   const sdppHtml = renderPreview(quotationFixture('sdpp_elite', 'Monthly', 12));
-  for (const hex of ['from-[#034a91]', 'to-[#022f5a]', 'ring-[#d6e7f6]']) {
-    assert.ok(sdppHtml.includes(hex), `SDPP app view carries ${hex}`);
+  for (const hex of ['bg-[#1e4634]', 'bg-[#9a8f1d]', 'text-[#f37021]', 'bg-[#fff6ee]']) {
+    assert.ok(sdppHtml.includes(hex), `SDPP view carries native ${hex}`);
   }
+  assert.ok(!sdppHtml.includes('#034a91') && !sdppHtml.includes('#022f5a'), 'no blue hero left');
 });
 
 test('premium breakdown and compare buttons only render when the parent provides the callbacks', () => {

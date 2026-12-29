@@ -1316,105 +1316,114 @@ function SampleSheet({ model }: { model: QuotationModel }) {
   );
 }
 
-// Standalone SDPP app output view (Mahadi 2026-12-30): same sections,
-// order and colours as sdpp-value-projection — blue maturity hero with
-// 7%/9% scenarios, mode comparison, total premium, benefit summary,
-// yearly projection. Figures from PremiumPulse engine (parity verified).
+// SDPP Illustration Preview (Mahadi 2026-12-30 redesign): order You Pay
+// (mode-wise) + Insurance Coverage, Estimated Maturity Value, Total
+// Premium Paid, Benefit Summary, Payment Mode Comparison last. Compact,
+// app-native colours (olive/orange/cream/deep green), DRAFT watermark,
+// figures from PremiumPulse engine (parity verified), PDF unchanged.
 function SdppAppView({ input, sdppData, onViewModeComparison }: { input: CalculationInput; sdppData: SDPPResult; onViewModeComparison?: () => void }) {
   const [showProjection, setShowProjection] = useState(false);
   const isElite = (sdppData.ciCoverage || 0) > 0 || (sdppData.hospitalCoverage || 0) > 0;
+  const modeLabel = input.paymentMethod === 'Monthly' ? 'Monthly' : input.paymentMethod === 'Quarterly' ? 'Quarterly' : input.paymentMethod === 'Half-yearly' ? 'Half-Yearly' : input.paymentMethod === 'Yearly' ? 'Yearly' : input.paymentMethod;
+  const coverage = typeof sdppData.deathBenefit === 'number' ? formatCurrency(sdppData.deathBenefit) : String(sdppData.deathBenefit);
   const rows: { label: string; value: string; icon: React.ReactNode; tone?: string; sub?: string }[] = [];
   if (typeof sdppData.sumAssured === 'number' && sdppData.sumAssured > 0)
-    rows.push({ label: 'Sum Assured', value: formatCurrency(sdppData.sumAssured), icon: <Shield className="w-4 h-4 text-[#0359b3]" /> });
-  rows.push({ label: 'Death Coverage', value: typeof sdppData.deathBenefit === 'number' ? formatCurrency(sdppData.deathBenefit) : String(sdppData.deathBenefit), icon: <Heart className="w-4 h-4 text-red-500" /> });
-  rows.push({ label: 'Accidental Coverage (Death & Disability)', sub: '* In addition with Death Coverage', value: formatCurrency(sdppData.accidentalBenefit), icon: <Activity className="w-4 h-4 text-orange-500" /> });
-  rows.push({ label: 'Tax Rebate (10%)', value: `Up to ${formatCurrency(Math.min(Math.round(sdppData.annualPremium * 0.10), 750000))} / year`, icon: <BadgePercent className="w-4 h-4 text-green-600" />, tone: 'bg-green-50 border-green-100' });
+    rows.push({ label: 'Sum Assured', value: formatCurrency(sdppData.sumAssured), icon: <Shield className="w-4 h-4 text-[#9a8f1d]" /> });
+  rows.push({ label: 'Death Coverage', value: coverage, icon: <Heart className="w-4 h-4 text-[#f37021]" /> });
+  rows.push({ label: 'Accidental Coverage (Death & Disability)', sub: '* In addition with Death Coverage', value: formatCurrency(sdppData.accidentalBenefit), icon: <Activity className="w-4 h-4 text-[#f37021]" /> });
+  rows.push({ label: 'Tax Rebate (10%)', value: `Up to ${formatCurrency(Math.min(Math.round(sdppData.annualPremium * 0.10), 750000))} / year`, icon: <BadgePercent className="w-4 h-4 text-[#1e4634]" />, tone: 'bg-[#eef3d8] border-[#dfe6bd]' });
   if (isElite && sdppData.ciCoverage > 0)
-    rows.push({ label: 'Critical Illness Coverage', value: `Up to ${formatCurrency(sdppData.ciCoverage)}`, icon: <Activity className="w-4 h-4 text-amber-600" />, tone: 'bg-amber-50 border-amber-100' });
+    rows.push({ label: 'Critical Illness Coverage', value: `Up to ${formatCurrency(sdppData.ciCoverage)}`, icon: <Activity className="w-4 h-4 text-[#9a8f1d]" />, tone: 'bg-[#fff6ee] border-[#fdeee3]' });
   if (isElite && sdppData.hospitalCoverage > 0)
-    rows.push({ label: 'Yearly Hospital Coverage', value: formatCurrency(sdppData.hospitalCoverage), icon: <Activity className="w-4 h-4 text-amber-600" />, tone: 'bg-amber-50 border-amber-100' });
+    rows.push({ label: 'Yearly Hospital Coverage', value: formatCurrency(sdppData.hospitalCoverage), icon: <Activity className="w-4 h-4 text-[#9a8f1d]" />, tone: 'bg-[#fff6ee] border-[#fdeee3]' });
   return (
-    <div className="relative overflow-hidden rounded-2xl bg-white p-4 shadow-sm border border-slate-200 sm:p-6">
+    <div className="relative overflow-hidden rounded-2xl bg-[#fffdf8] p-3 shadow-sm border border-[#eef1f3] sm:p-4">
       <div aria-hidden className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
         <span className="-rotate-[32deg] text-[92px] font-extrabold leading-none tracking-widest text-[#978c21]/10 sm:text-[132px]">DRAFT</span>
       </div>
-      <div className="relative space-y-6">
-        <div className="p-6 bg-gradient-to-br from-[#034a91] to-[#022f5a] rounded-2xl text-white shadow-xl relative overflow-hidden ring-4 ring-[#d6e7f6]">
-          <div className="absolute top-0 right-0 p-4 opacity-10"><TrendingUp className="w-32 h-32" /></div>
-          <div className="relative z-10 space-y-4">
-            <h2 className="text-sm font-black text-[#b4d4ed] uppercase tracking-[0.2em]">Estimated Maturity Value</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6 py-4 border-y border-[#5e9fd2]/30">
-              <div className="space-y-1"><p className="text-[10px] font-black text-[#b4d4ed] uppercase tracking-widest">Scenario (7% CIR)</p><p className="text-xl sm:text-2xl font-black break-words">{formatCurrency(sdppData.maturity7)}</p></div>
-              <div className="space-y-1"><p className="text-[10px] font-black text-[#b4d4ed] uppercase tracking-widest">Scenario (9% CIR)</p><p className="text-xl sm:text-2xl font-black break-words">{formatCurrency(sdppData.maturity9)}</p></div>
-            </div>
-            <div className="bg-white/10 backdrop-blur-sm border border-white/20 p-3 rounded-xl flex gap-3">
-              <AlertCircle className="w-4 h-4 text-white shrink-0 mt-0.5" />
-              <p className="text-[10px] leading-relaxed font-black italic text-white">"The illustrated maturity value is an estimate based on current assumptions and is not guaranteed. It may vary depending on the bonus/interest rates declared by the company from time to time."</p>
-            </div>
+      <div className="relative space-y-3">
+        {/* 1. You Pay (mode-wise) + Insurance Coverage */}
+        <div className="grid grid-cols-2 gap-2.5">
+          <div className="min-w-0 rounded-xl bg-[#1e4634] px-3.5 py-3 text-white">
+            <p className="text-[10px] font-extrabold uppercase tracking-widest text-[#cfe0d4]">You Pay ({modeLabel})</p>
+            <p className="mt-0.5 break-words text-lg font-black tabular-nums sm:text-xl">{formatCurrency(sdppData.totalModePremium)}</p>
+            <p className="text-[10px] text-[#cfe0d4]">per {modeLabel === 'Monthly' ? 'month' : modeLabel === 'Quarterly' ? 'quarter' : modeLabel === 'Half-Yearly' ? 'half-year' : 'year'}</p>
+          </div>
+          <div className="min-w-0 rounded-xl border border-[#fdeee3] bg-[#fff6ee] px-3.5 py-3">
+            <p className="text-[10px] font-extrabold uppercase tracking-widest text-[#7a8694]">Insurance Coverage</p>
+            <p className="mt-0.5 break-words text-lg font-black tabular-nums text-[#f37021] sm:text-xl">{coverage}</p>
+            <p className="text-[10px] text-[#7a8694]">Death coverage</p>
           </div>
         </div>
-        {onViewModeComparison && (
-          <div className="p-4 bg-slate-50 rounded-2xl border border-slate-100 space-y-3">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="text-sm font-bold flex items-center gap-2 text-slate-800"><Scale className="w-4 h-4 text-[#0359b3]" />Payment Mode Comparison</h2>
-              <button type="button" onClick={onViewModeComparison} className="shrink-0 flex items-center gap-1 bg-[#0359b3] hover:bg-[#034a91] text-white text-xs font-bold px-3.5 py-2 rounded-xl shadow-sm cursor-pointer">Compare<ChevronRight className="w-3.5 h-3.5" /></button>
-            </div>
-            <p className="text-[11px] text-slate-500 leading-relaxed">Same annual premium, different payment timing — tap Compare to see how much more maturity each mode gives.</p>
+        {/* 2. Estimated Maturity Value — compact, native colours */}
+        <div className="rounded-xl border border-[#e3e8c8] bg-gradient-to-br from-[#f4f6e3] to-[#fff6ee] px-3.5 py-3">
+          <h2 className="text-[11px] font-black uppercase tracking-[0.16em] text-[#9a8f1d]">Estimated Maturity Value</h2>
+          <div className="mt-2 grid grid-cols-2 gap-3 border-y border-[#e3e8c8] py-2.5">
+            <div className="min-w-0"><p className="text-[10px] font-black uppercase tracking-widest text-[#7a8694]">Scenario (7% CIR)</p><p className="break-words text-base font-black tabular-nums text-[#1c2b3a] sm:text-lg">{formatCurrency(sdppData.maturity7)}</p></div>
+            <div className="min-w-0"><p className="text-[10px] font-black uppercase tracking-widest text-[#7a8694]">Scenario (9% CIR)</p><p className="break-words text-base font-black tabular-nums text-[#1c2b3a] sm:text-lg">{formatCurrency(sdppData.maturity9)}</p></div>
           </div>
-        )}
-        <div className="p-5 bg-slate-900 rounded-2xl text-white shadow-lg">
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4">
-            <div className="space-y-1 min-w-0">
-              <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Total Premium Paid</p>
-              <p className="text-2xl sm:text-3xl font-black italic break-words">{formatCurrency(sdppData.totalPremiumPaid)}</p>
-              {isElite && (
-                <div className="flex gap-4 mt-2 pt-2 border-t border-slate-800">
-                  <div><p className="text-[8px] text-slate-500 uppercase font-black tracking-widest">Basic</p><p className="text-xs font-bold text-slate-200">{formatCurrency(sdppData.totalBasicPremiumPaid)}</p></div>
-                  <div><p className="text-[8px] text-slate-500 uppercase font-black tracking-widest">Rider</p><p className="text-xs font-bold text-slate-200">{formatCurrency(sdppData.totalRiderPremiumPaid)}</p></div>
-                </div>
-              )}
-            </div>
-            <div className="space-y-1 sm:text-right">
-              <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Policy Term</p>
-              <p className="text-lg sm:text-xl font-bold italic">{input.term} Years</p>
-            </div>
+          <p className="mt-2 flex gap-1.5 text-[10px] italic leading-relaxed text-[#7a8694]"><AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#9a8f1d]" />"The illustrated maturity value is an estimate based on current assumptions and is not guaranteed. It may vary depending on the bonus/interest rates declared by the company from time to time."</p>
+        </div>
+        {/* 3. Total Premium Paid — compact, native colours */}
+        <div className="flex items-end justify-between gap-3 rounded-xl bg-[#9a8f1d] px-3.5 py-3 text-white">
+          <div className="min-w-0">
+            <p className="text-[10px] font-black uppercase tracking-widest text-[#eef3d8]">Total Premium Paid</p>
+            <p className="break-words text-lg font-black tabular-nums sm:text-xl">{formatCurrency(sdppData.totalPremiumPaid)}</p>
+            {isElite && (
+              <p className="mt-0.5 text-[10px] font-semibold text-[#eef3d8]">Basic {formatCurrency(sdppData.totalBasicPremiumPaid)} · Rider {formatCurrency(sdppData.totalRiderPremiumPaid)}</p>
+            )}
+          </div>
+          <div className="shrink-0 text-right">
+            <p className="text-[10px] font-black uppercase tracking-widest text-[#eef3d8]">Policy Term</p>
+            <p className="text-base font-black sm:text-lg">{input.term} Years</p>
           </div>
         </div>
-        <div className="space-y-4">
-          <h2 className="text-lg font-bold flex items-center gap-2 border-b pb-3 border-slate-100 text-slate-800"><TrendingUp className="w-5 h-5 text-[#0359b3]" />Benefit Summary</h2>
-          <div className="grid grid-cols-1 gap-3">
+        {/* 4. Benefit Summary */}
+        <div className="space-y-2">
+          <h2 className="flex items-center gap-2 border-b border-[#eef1f3] pb-2 text-base font-bold text-[#1c2b3a]"><TrendingUp className="h-4.5 w-4.5 text-[#9a8f1d]" />Benefit Summary</h2>
+          <div className="grid grid-cols-1 gap-2">
             {rows.map((r) => (
-              <div key={r.label} className={`flex flex-col sm:flex-row items-start sm:items-center justify-between p-3 rounded-xl border gap-2 ${r.tone || 'bg-slate-50 border-slate-100'}`}>
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="p-2 bg-white rounded-lg shadow-sm border border-slate-100 shrink-0">{r.icon}</div>
-                  <div className="min-w-0"><span className="text-xs sm:text-sm font-bold text-slate-600 uppercase tracking-tighter break-words">{r.label}</span>{r.sub && <span className="block text-[10px] font-medium text-slate-400 italic">{r.sub}</span>}</div>
+              <div key={r.label} className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 ${r.tone || 'bg-[#f3f5f7] border-[#eef1f3]'}`}>
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <div className="shrink-0 rounded-lg border border-[#eef1f3] bg-white p-1.5 shadow-sm">{r.icon}</div>
+                  <div className="min-w-0"><span className="break-words text-xs font-bold uppercase tracking-tight text-[#475569] sm:text-[13px]">{r.label}</span>{r.sub && <span className="block text-[10px] font-medium italic text-[#7a8694]">{r.sub}</span>}</div>
                 </div>
-                <span className="text-sm font-black italic text-slate-800 break-words sm:text-right sm:max-w-[55%]">{r.value}</span>
+                <span className="min-w-0 max-w-[55%] break-words text-right text-[13px] font-black tabular-nums text-[#1c2b3a]">{r.value}</span>
               </div>
             ))}
           </div>
-          {input.term > 15 && isElite && <p className="text-[9px] text-amber-600 font-bold px-2">* CI and hospital coverage expire after policy year 15.</p>}
+          {input.term > 15 && isElite && <p className="px-1 text-[9px] font-bold text-[#f37021]">* CI and hospital coverage expire after policy year 15.</p>}
         </div>
+        {/* 5. Payment Mode Comparison — last */}
+        {onViewModeComparison && (
+          <div className="space-y-2 rounded-xl border border-[#eef1f3] bg-[#f3f5f7] px-3.5 py-3">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="flex items-center gap-2 text-sm font-bold text-[#1c2b3a]"><Scale className="h-4 w-4 text-[#9a8f1d]" />Payment Mode Comparison</h2>
+              <button type="button" onClick={onViewModeComparison} className="flex shrink-0 cursor-pointer items-center gap-1 rounded-xl bg-[#f37021] px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-[#d95f14]">Compare<ChevronRight className="h-3.5 w-3.5" /></button>
+            </div>
+            <p className="text-[11px] leading-relaxed text-[#7a8694]">Same annual premium, different payment timing — tap Compare to see how much more maturity each mode gives.</p>
+          </div>
+        )}
         {sdppData.projection?.length > 0 && (
-          <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-            <button type="button" onClick={() => setShowProjection(!showProjection)} className="w-full p-4 flex items-center justify-between gap-3 text-left hover:bg-slate-50 cursor-pointer">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="p-2.5 bg-[#eaf3fb] rounded-xl text-[#0359b3] shrink-0"><FileText className="w-5 h-5" /></div>
+          <div className="overflow-hidden rounded-xl border border-[#eef1f3] bg-white shadow-sm">
+            <button type="button" onClick={() => setShowProjection(!showProjection)} className="flex w-full cursor-pointer items-center justify-between gap-3 p-3 text-left hover:bg-[#fff6ee]">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <div className="shrink-0 rounded-xl bg-[#eef3d8] p-2 text-[#9a8f1d]"><FileText className="h-4.5 w-4.5" /></div>
                 <div className="min-w-0">
-                  <h3 className="text-sm font-black text-slate-800 uppercase tracking-wider break-words">Yearly Projection Table (7% - 9%)</h3>
-                  <p className="text-[11px] text-slate-500 font-medium">Click to {showProjection ? 'hide' : 'view'} yearly premium paid &amp; account values</p>
+                  <h3 className="break-words text-[13px] font-black uppercase tracking-wider text-[#1c2b3a]">Yearly Projection Table (7% - 9%)</h3>
+                  <p className="text-[11px] font-medium text-[#7a8694]">Click to {showProjection ? 'hide' : 'view'} yearly premium paid &amp; account values</p>
                 </div>
               </div>
-              <div className="p-2 bg-slate-100 rounded-lg text-slate-600 shrink-0">{showProjection ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}</div>
+              <div className="shrink-0 rounded-lg bg-[#f3f5f7] p-1.5 text-[#475569]">{showProjection ? <ChevronUp className="h-4.5 w-4.5" /> : <ChevronDown className="h-4.5 w-4.5" />}</div>
             </button>
             {showProjection && (
-              <div className="px-4 pb-4 pt-2 border-t border-slate-100">
-                <div className="overflow-x-auto max-h-80 overflow-y-auto rounded-xl border border-slate-100">
-                  <table className="w-full min-w-[420px] text-left border-collapse text-xs">
-                    <thead className="sticky top-0 bg-slate-900 text-white"><tr className="text-[10px] uppercase tracking-wider"><th className="py-2.5 px-3">Year</th><th className="py-2.5 px-3 text-right">Basic Premium Paid</th><th className="py-2.5 px-3 text-right">Account Value at 7%</th><th className="py-2.5 px-3 text-right">Account Value at 9%</th></tr></thead>
-                    <tbody className="divide-y divide-slate-100 text-slate-700">
+              <div className="border-t border-[#eef1f3] px-3 pb-3 pt-2">
+                <div className="max-h-80 overflow-auto rounded-xl border border-[#eef1f3]">
+                  <table className="w-full min-w-[420px] border-collapse text-left text-xs">
+                    <thead className="sticky top-0 bg-[#1e4634] text-white"><tr className="text-[10px] uppercase tracking-wider"><th className="px-3 py-2">Year</th><th className="px-3 py-2 text-right">Basic Premium Paid</th><th className="px-3 py-2 text-right">Account Value at 7%</th><th className="px-3 py-2 text-right">Account Value at 9%</th></tr></thead>
+                    <tbody className="divide-y divide-[#eef1f3] text-[#475569]">
                       {sdppData.projection.map((row: any) => (
-                        <tr key={row.year} className="hover:bg-slate-50"><td className="py-2 px-3 font-bold">Year {row.year}</td><td className="py-2 px-3 text-right font-mono">{formatCurrency(row.premiumPaid)}</td><td className="py-2 px-3 text-right font-mono font-bold">{formatCurrency(row.accountValue7)}</td><td className="py-2 px-3 text-right font-mono font-bold">{formatCurrency(row.accountValue9)}</td></tr>
+                        <tr key={row.year} className="hover:bg-[#fff6ee]"><td className="px-3 py-1.5 font-bold">Year {row.year}</td><td className="px-3 py-1.5 text-right font-mono">{formatCurrency(row.premiumPaid)}</td><td className="px-3 py-1.5 text-right font-mono font-bold">{formatCurrency(row.accountValue7)}</td><td className="px-3 py-1.5 text-right font-mono font-bold">{formatCurrency(row.accountValue9)}</td></tr>
                       ))}
                     </tbody>
                   </table>
@@ -1423,7 +1432,7 @@ function SdppAppView({ input, sdppData, onViewModeComparison }: { input: Calcula
             )}
           </div>
         )}
-        <p className="flex gap-2 text-[11px] text-slate-500"><Info className="w-4 h-4 shrink-0" />Unofficial sample illustration — figures are indicative and subject to official verification and policy terms.</p>
+        <p className="flex gap-2 text-[11px] text-[#7a8694]"><Info className="h-4 w-4 shrink-0" />Unofficial sample illustration — figures are indicative and subject to official verification and policy terms.</p>
       </div>
     </div>
   );
