@@ -7,6 +7,9 @@ import {
   termPremium,
   termBreakdown,
   termBenefits,
+  ACCISHIELD_COVERAGE,
+  ACCISHIELD_BENEFITS,
+  ACCISHIELD_NOTE,
 } from '../src/lib/termAssurance.ts';
 
 // Shanta Assurance (Term Policy) prototype chart pins (Mahadi 2026-12-30).
@@ -71,4 +74,23 @@ test('benefits carry only the supplied facts per option', () => {
     assert.ok(text.includes('Accident Shield Tk 1,00,000'));
     assert.ok(text.includes('Hospital discount'));
   }
+});
+
+// AcciShield detail pins (Mahadi 2026-12-30, policy-kit verified).
+test('AcciShield detail: AD/APTD 1,00,000, AMR 15,000 including OPD 1,500', () => {
+  assert.equal(ACCISHIELD_COVERAGE, 100000);
+  assert.deepEqual(ACCISHIELD_BENEFITS.map(b => b.code), ['AD', 'APTD', 'AMR', 'OPD']);
+  const by = Object.fromEntries(ACCISHIELD_BENEFITS.map(b => [b.code, b]));
+  assert.equal(by.AD.amount, 100000);
+  assert.ok(by.AD.meaning.includes('90 days'));
+  assert.equal(by.APTD.amount, 100000);
+  assert.ok(by.APTD.meaning.includes('6 months'));
+  assert.ok(by.APTD.meaning.includes('180 days'));
+  assert.equal(by.AMR.amount, 15000);
+  assert.equal(by.OPD.amount, 1500);
+  assert.ok(by.AMR.meaning.includes('including OPD up to Tk 1,500'));
+  assert.ok(by.OPD.meaning.includes('within the AMR benefit'));
+  const allText = ACCISHIELD_BENEFITS.map(b => `${b.name} ${b.meaning}`).join(' ');
+  assert.ok(!/deduct|not extra|alada/i.test(allText));
+  assert.ok(ACCISHIELD_NOTE.includes('main policyholder only'));
 });
