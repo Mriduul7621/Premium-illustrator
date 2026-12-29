@@ -188,9 +188,15 @@ export default function Calculator() {
     setComboSdppDeposit(0);
     setComboSdppDailyHospitalCoverage(0);
     setComboSdppCustomRate('');
+    setCalculatedSignature(null);
   };
   const [isCompareMode, setIsCompareMode] = useState<boolean>(false);
   const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1);
+  // Mahadi 2026-12-30: Calculate -> premium shown -> Illustration button
+  // opens the existing results view. Snapshot of inputs at Calculate
+  // time; any later input change invalidates the shown premium.
+  const [calculatedSignature, setCalculatedSignature] = useState<string | null>(null);
+  const premiumCardRef = useRef<HTMLDivElement>(null);
   const [previewSection, setPreviewSection] = useState<'quotation' | 'term' | 'policy' | 'liquidity'>('quotation');
   const [liquidityDetails, setLiquidityDetails] = useState(false);
   const [ciInfoView, setCiInfoView] = useState<'classic' | 'standard' | null>(null);
@@ -715,6 +721,14 @@ export default function Calculator() {
       isComboStep2Complete && (comboSdppPlan !== 'Elite' || comboSdppDailyHospitalCoverage > 0)
     );
     const isComboFullyComplete = !isComboEnabled || isComboStep3Complete;
+    const inputSignature = JSON.stringify({ input, selectedProductId, isComboEnabled, comboSdppPlan, comboSdppPaymentMethod, comboSdppDeposit, comboSdppDailyHospitalCoverage, comboSdppCustomRate });
+    const isCalculated = calculatedSignature !== null && calculatedSignature === inputSignature;
+    const inputsChangedAfterCalculate = calculatedSignature !== null && !isCalculated;
+    const canCalculate = isStep6Complete && isComboFullyComplete && Object.keys(validationErrors).length === 0;
+    const handleCalculate = () => {
+      setCalculatedSignature(inputSignature);
+      requestAnimationFrame(() => premiumCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+    };
 
     return (
       <div className="w-full max-w-5xl lg:max-w-7xl 2xl:max-w-[1550px] mx-auto space-y-4 my-auto">
@@ -1766,45 +1780,132 @@ export default function Calculator() {
             </div>
           )}
 
-          {/* Bottom Action Bar */}
-          <div className="border-t border-slate-200 pt-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
-            
-            {/* Left Metric Display */}
-            <div className="flex items-baseline gap-2">
-              <span className="text-xs font-black uppercase text-slate-600 tracking-wider">
-                Total Premium ({input.paymentMethod ? input.paymentMethod.toUpperCase() : '---'}):
-              </span>
-              <span className="text-2xl sm:text-3xl font-black font-mono text-cyan-600 tracking-tight">
-                {formatCurrency(totalPayableAmount)}
-              </span>
-            </div>
-
-            {/* Right Action Buttons */}
-            <div className="flex items-center gap-3 justify-end">
-              <button 
+          {/* Bottom Action Bar: prototype flow (Mahadi 2026-12-30) —
+              Calculate shows the premium below; Illustration opens the
+              existing results view. Mobile: full-width stacked buttons;
+              laptop: right-aligned row. */}
+          <div className="border-t border-[#eef1f3] pt-4 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+            <p className="text-xs font-semibold text-[#7a8694]">
+              {wizardStep < 3
+                ? `Step ${wizardStep} of 3`
+                : inputsChangedAfterCalculate
+                  ? 'Inputs changed — calculate again to update the premium.'
+                  : isCalculated
+                    ? 'Premium calculated below.'
+                    : 'Tap Calculate to see your premium.'}
+            </p>
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 sm:justify-end">
+              <button
                 type="button"
                 onClick={handleReset}
-                className="rounded-full px-5 py-2.5 bg-slate-900 text-white font-bold text-xs uppercase tracking-wider hover:bg-slate-800 cursor-pointer transition-all shadow-md flex items-center gap-1.5"
+                className="w-full sm:w-auto rounded-[14px] px-5 py-3 bg-white border-[1.5px] border-[#eef1f3] text-[#1c2b3a] font-bold text-xs uppercase tracking-wider hover:bg-[#f3f5f7] cursor-pointer transition-all flex items-center justify-center gap-1.5"
               >
                 <X className="w-3.5 h-3.5" />
                 Reset
               </button>
-
-              <button 
-                onClick={() => { if (wizardStep < 3) setWizardStep((wizardStep+1) as 1|2|3); else { setPreviewSection('quotation'); setAppState('results'); } }}
-                disabled={(wizardStep === 1 && !isStep1Complete) || (wizardStep === 2 && !isStep6Complete) || (wizardStep === 3 && (!isStep6Complete || !isComboFullyComplete || Object.keys(validationErrors).length > 0))}
-                className={cn(
-                  "rounded-full px-7 py-3 font-black text-xs sm:text-sm uppercase tracking-wider transition-all flex items-center gap-2 cursor-pointer shadow-lg",
-                  ((wizardStep === 1 && !isStep1Complete) || (wizardStep === 2 && !isStep6Complete) || (wizardStep === 3 && (!isStep6Complete || !isComboFullyComplete || Object.keys(validationErrors).length > 0)))
-                    ? "bg-slate-200 text-slate-400 cursor-not-allowed shadow-none"
-                    : "bg-brand-primary text-white hover:bg-brand-primary/90 shadow-brand-primary/25 active:scale-95"
-                )}
-              >
-                {wizardStep < 3 ? 'Next' : 'View Calculation Result'}
-                <ChevronRight className="w-4 h-4" />
-              </button>
+              {wizardStep > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setWizardStep((wizardStep - 1) as 1 | 2 | 3)}
+                  className="w-full sm:w-auto rounded-[14px] px-5 py-3 bg-white border-[1.5px] border-[#eef1f3] text-[#1c2b3a] font-bold text-xs uppercase tracking-wider hover:bg-[#f3f5f7] cursor-pointer transition-all flex items-center justify-center gap-1.5"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  Back
+                </button>
+              )}
+              {wizardStep < 3 ? (
+                <button
+                  type="button"
+                  onClick={() => setWizardStep((wizardStep + 1) as 1 | 2 | 3)}
+                  disabled={(wizardStep === 1 && !isStep1Complete) || (wizardStep === 2 && !isStep6Complete)}
+                  className={cn(
+                    "w-full sm:w-auto rounded-[14px] px-7 py-3 font-black text-xs sm:text-sm uppercase tracking-wider transition-all flex items-center justify-center gap-2 shadow-lg",
+                    ((wizardStep === 1 && !isStep1Complete) || (wizardStep === 2 && !isStep6Complete))
+                      ? "bg-slate-200 text-slate-400 cursor-not-allowed shadow-none"
+                      : "bg-[linear-gradient(90deg,#9a8f1d,#b3a50f)] text-white hover:opacity-95 active:scale-95 cursor-pointer"
+                  )}
+                >
+                  Next
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleCalculate}
+                  disabled={!canCalculate}
+                  className={cn(
+                    "w-full sm:w-auto rounded-[14px] px-7 py-3 font-black text-xs sm:text-sm uppercase tracking-wider transition-all flex items-center justify-center gap-2 shadow-lg",
+                    !canCalculate
+                      ? "bg-slate-200 text-slate-400 cursor-not-allowed shadow-none"
+                      : "bg-[linear-gradient(90deg,#9a8f1d,#b3a50f)] text-white hover:opacity-95 active:scale-95 cursor-pointer"
+                  )}
+                >
+                  Calculate
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              )}
             </div>
           </div>
+
+          {/* Premium result card — shown only after Calculate, with the
+              Illustration button below the premium (Mahadi 2026-12-30).
+              Same engine figures as before; no new math. */}
+          {wizardStep === 3 && calculatedSignature !== null && (
+            <div ref={premiumCardRef} className={cn("rounded-[20px] border-[1.5px] bg-white p-4 sm:p-6 shadow-[0_6px_18px_rgba(28,43,58,0.05)]", isCalculated ? "border-[#f37021]" : "border-[#eef1f3] opacity-70")}>
+              <div className="grid grid-cols-1 lg:grid-cols-[1fr_auto] items-center gap-4">
+                <div className="space-y-3 min-w-0">
+                  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                    <span className="text-xs font-black uppercase tracking-wider text-[#7a8694]">
+                      Total Premium ({input.paymentMethod ? input.paymentMethod.toUpperCase() : '---'})
+                    </span>
+                    <span className="text-3xl sm:text-4xl font-black font-mono text-[#1e4634] tracking-tight">
+                      {formatCurrency(totalPayableAmount)}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-left">
+                    <div className="rounded-[14px] bg-[#f3f5f7] px-3 py-2 min-w-0">
+                      <span className="block text-[10px] font-black uppercase tracking-wider text-[#7a8694]">Plan</span>
+                      <span className="block text-xs sm:text-sm font-bold text-[#1c2b3a] truncate">{selectedProduct?.productName || '—'}</span>
+                    </div>
+                    <div className="rounded-[14px] bg-[#f3f5f7] px-3 py-2">
+                      <span className="block text-[10px] font-black uppercase tracking-wider text-[#7a8694]">Term</span>
+                      <span className="block text-xs sm:text-sm font-bold text-[#1c2b3a]">{input.term} Years</span>
+                    </div>
+                    <div className="rounded-[14px] bg-[#f3f5f7] px-3 py-2">
+                      <span className="block text-[10px] font-black uppercase tracking-wider text-[#7a8694]">{isSDPP ? 'Deposit' : 'Sum Assured'}</span>
+                      <span className="block text-xs sm:text-sm font-bold text-[#1c2b3a]">{formatCurrency(isSDPP ? (input.targetPremium || 0) : input.sumAssured)}</span>
+                    </div>
+                    <div className="rounded-[14px] bg-[#f3f5f7] px-3 py-2">
+                      <span className="block text-[10px] font-black uppercase tracking-wider text-[#7a8694]">Payment Mode</span>
+                      <span className="block text-xs sm:text-sm font-bold text-[#1c2b3a]">{input.paymentMethod || '—'}</span>
+                    </div>
+                  </div>
+                  {isComboEnabled && (
+                    <p className="text-xs font-semibold text-[#7a8694]">
+                      Primary plan {formatCurrency(primaryPayable)} + SDPP combo {formatCurrency(totalPayableAmount - primaryPayable)} per {input.paymentMethod?.toLowerCase() || 'payment'}.
+                    </p>
+                  )}
+                  {inputsChangedAfterCalculate && (
+                    <p className="text-xs font-bold text-[#f37021]">Inputs changed — tap Calculate again to update this premium.</p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  disabled={!isCalculated}
+                  onClick={() => { setPreviewSection('quotation'); setAppState('results'); }}
+                  className={cn(
+                    "w-full lg:w-auto rounded-[14px] px-8 py-4 font-black text-sm uppercase tracking-wider transition-all flex items-center justify-center gap-2",
+                    isCalculated
+                      ? "bg-[#f37021] text-white shadow-[0_10px_24px_rgba(243,112,33,0.35)] hover:opacity-95 active:scale-95 cursor-pointer"
+                      : "bg-slate-200 text-slate-400 cursor-not-allowed"
+                  )}
+                >
+                  Illustration
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     );
