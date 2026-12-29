@@ -235,10 +235,11 @@ export async function createQuotationPdf(options: QuotationOptions, generatedAt 
   function comboRow(row: ComboRow, x = LEFT, width = WIDTH, size = 8.2, color = INK, boldValue = true) {
     const valueWidth = row.value ? Math.min(66, Math.max(30, row.value.length * size * 0.21)) : 0;
     const lines = wrapLines(row.label, width - valueWidth - 4, size);
-    const height = Math.max(lines.length * size * 0.43, size * 0.43) + 1.6;
+    const valueLines = row.value ? wrapLines(row.value, valueWidth, size, boldValue) : [];
+    const height = Math.max(lines.length, valueLines.length, 1) * size * 0.43 + 1.6;
     room(height);
     lines.forEach((line, i) => text(line, x, y + size * 0.36 + i * size * 0.43, size, color));
-    if (row.value) rightText(row.value, x + width, y + size * 0.36, size, INK, boldValue);
+    valueLines.forEach((line, i) => rightText(line, x + width, y + size * 0.36 + i * size * 0.43, size, INK, boldValue));
     y += height;
     pdf.setDrawColor(LINE);
     pdf.setLineWidth(0.2);
@@ -536,11 +537,14 @@ export async function createQuotationPdf(options: QuotationOptions, generatedAt 
     y += 11;
     rows.forEach((row, i) => {
       const isTotal = totalLast && i === rows.length - 1;
-      if (isTotal) { pdf.setFillColor('#fdf1e7'); pdf.rect(LEFT, y - 3.4, WIDTH, 6, 'F'); }
-      const label = wrapLines(tk(row[0]), 118, 8.6, isTotal);
-      label.slice(0, 2).forEach((line, j) => text(line, LEFT + 2, y + j * 3.6, 8.6, isTotal ? INK : '#475569', isTotal));
-      rightText(tk(row[1] ?? ''), LEFT + WIDTH - 2, y, 8.6, isTotal ? '#f37021' : INK, true);
-      y += Math.max(5.2, label.length * 3.6 + 1.6);
+      // Long values (e.g. natural death benefit wording) wrap inside a
+      // fixed right column — never across the label.
+      const valueLines = wrapLines(tk(row[1] ?? ''), 64, 8.6, true);
+      const label = wrapLines(tk(row[0]), WIDTH - 72, 8.6, isTotal);
+      if (isTotal) { pdf.setFillColor('#fdf1e7'); pdf.rect(LEFT, y - 3.4, WIDTH, Math.max(6, Math.max(label.length, valueLines.length) * 3.6 + 2.2), 'F'); }
+      label.forEach((line, j) => text(line, LEFT + 2, y + j * 3.6, 8.6, isTotal ? INK : '#475569', isTotal));
+      valueLines.forEach((line, j) => rightText(line, LEFT + WIDTH - 2, y + j * 3.6, 8.6, isTotal ? '#f37021' : INK, true));
+      y += Math.max(5.2, Math.max(label.length, valueLines.length) * 3.6 + 1.6);
       pdf.setDrawColor('#e8e2d9'); pdf.setLineWidth(0.15); pdf.line(LEFT, y - 1.4, LEFT + WIDTH, y - 1.4);
     });
     y += 2.6;

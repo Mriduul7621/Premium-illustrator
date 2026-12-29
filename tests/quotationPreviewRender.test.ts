@@ -212,25 +212,33 @@ test('standard preview: Print, Share and Download PDF are the end buttons', () =
   assert.ok(html.includes('aria-label="Share illustration"') || html.includes('Share'));
 });
 
-test('SDPP preview is the clean sample sheet; combo keeps its layout with DRAFT', () => {
+test('SDPP preview is the standalone SDPP app view; combo keeps its layout with DRAFT', () => {
   const sdppHtml = renderPreview(quotationFixture('sdpp_elite', 'Monthly', 12));
-  assert.ok(sdppHtml.includes('Illustration'), 'SDPP shows the sample sheet');
-  assert.ok(sdppHtml.includes('You Pay') && sdppHtml.includes('Estimated Maturity'), 'SDPP hero: You Pay / Estimated Maturity');
-  assert.ok(sdppHtml.includes('Premium Breakdown'), 'SDPP sheet shows the premium breakdown');
-  assert.ok(sdppHtml.includes('DRAFT'), 'SDPP sheet carries the DRAFT watermark');
-  assert.ok(!sdppHtml.includes('shanta-life-logo'), 'no logo on the SDPP sheet');
-  assert.ok(!sdppHtml.includes('Premium Commitment &amp; Deposit Summary'), 'old SDPP paper layout is replaced');
-  assert.ok(!sdppHtml.includes('Surrender &amp; Stop Premium'), 'no surrender / stop-premium section');
+  assert.ok(sdppHtml.includes('Estimated Maturity Value'), 'SDPP app maturity hero');
+  assert.ok(sdppHtml.includes('Scenario (7% CIR)') && sdppHtml.includes('Scenario (9% CIR)'), '7%/9% scenarios');
+  assert.ok(sdppHtml.includes('Total Premium Paid') && sdppHtml.includes('Benefit Summary'), 'SDPP app sections');
+  assert.ok(sdppHtml.includes('Yearly Projection Table (7% - 9%)'), 'SDPP app projection');
+  assert.ok(sdppHtml.includes('DRAFT'), 'SDPP view carries the DRAFT watermark');
+  assert.ok(!sdppHtml.includes('shanta-life-logo'), 'no logo on the SDPP view');
+  assert.ok(!sdppHtml.includes('1. Survival Benefits'), 'generic illustration view replaced');
   assert.ok(!sdppHtml.includes('Your Plan at a Glance'));
-  assert.ok(!sdppHtml.includes('Compare Payment Modes'));
   assert.ok(sdppHtml.includes('Download PDF'), 'SDPP keeps the download button');
-  assert.ok(sdppHtml.indexOf('Download PDF') > sdppHtml.indexOf('Premium Breakdown'), 'buttons sit at the end for SDPP too');
+  assert.ok(sdppHtml.indexOf('Download PDF') > sdppHtml.indexOf('Benefit Summary'), 'buttons sit at the end for SDPP too');
   assert.ok(sdppHtml.includes('Share'), 'SDPP keeps the Share button');
-  assert.ok(sdppHtml.includes('1. Survival Benefits'));
-  assert.ok(sdppHtml.includes('2. Uncertainties Coverage'));
-  assert.ok(sdppHtml.includes('3. Death Coverage'));
-  assert.ok(sdppHtml.includes('Tax rebate (10% of Tax year paid premium)'), 'SDPP shows the tax-year rebate label');
-  assert.ok(sdppHtml.includes('Up to Tk 12,000 / year'), 'SDPP rebate is 10% of the 1,20,000 yearly deposit');
+  // Mahadi 2026-12-30 redesign order: You Pay (mode-wise) + Insurance
+  // Coverage, Estimated Maturity, Total Premium Paid, Benefit Summary,
+  // Payment Mode Comparison last; native colours, no blue hero.
+  const order = ['You Pay (Monthly)', 'Insurance Coverage', 'Estimated Maturity Value', 'Total Premium Paid', 'Benefit Summary', 'Payment Mode Comparison'];
+  const positions = order.map((label) => sdppHtml.indexOf(label));
+  assert.ok(positions.every((p) => p > -1), 'SDPP redesign sections present');
+  assert.ok(positions.every((p, i) => i === 0 || p > positions[i - 1]), 'SDPP redesign section order');
+  assert.ok(!sdppHtml.includes('#034a91') && !sdppHtml.includes('#0359b3'), 'no blue hero — app-native colours');
+  // Mahadi 2026-12-30 tweak: Total Premium Paid card less highlight —
+  // muted cream-olive tint, not the solid olive fill.
+  assert.ok(sdppHtml.includes('bg-[#f7f8ef]'), 'Total Premium Paid card is muted');
+  assert.ok(!sdppHtml.includes('bg-[#9a8f1d] px-3.5 py-3 text-white'), 'no solid-olive Total Premium Paid card');
+  assert.ok(sdppHtml.includes('Tax Rebate (10%)'), 'SDPP shows tax rebate');
+  assert.ok(sdppHtml.includes('12,000'), 'SDPP rebate is 10% of the 1,20,000 yearly deposit');
   const comboHtml = renderPreview(comboFixture());
   assert.ok(comboHtml.includes('COMBINED PREMIUM / DEPOSIT'));
   assert.ok(!comboHtml.includes('Your Plan at a Glance'));
@@ -248,7 +256,7 @@ test('SDPP preview is the clean sample sheet; combo keeps its layout with DRAFT'
   assert.ok(comboHtml.includes(`Up to ${formatCurrency(23569)}`), 'combo total rebate adds both parts');
 });
 
-test('combo preview uses the sample-sheet colours; SDPP sheet shares them', () => {
+test('combo preview uses the sample-sheet colours; SDPP uses app-native colours', () => {
   const comboHtml = renderPreview(comboFixture());
   // Sample-sheet palette (Mahadi 2026-12-30): peach header, light-green
   // benefit blocks with orange left bar, deep-green banners, orange accent.
@@ -258,12 +266,13 @@ test('combo preview uses the sample-sheet colours; SDPP sheet shares them', () =
   const comboDoc = comboHtml.slice(comboHtml.indexOf('UNOFFICIAL SAMPLE ILLUSTRATION'), comboHtml.indexOf('Generated via'));
   assert.ok(!comboDoc.includes('bg-slate-900'), 'no navy banner left in the combo document');
   assert.ok(!comboDoc.includes('bg-slate-800'), 'no slate inner card left in the combo document');
-  // The SDPP sample sheet uses the same peach / light-green / deep-green set.
+  // SDPP preview (Mahadi 2026-12-30 redesign): app-native olive/orange/
+  // cream/deep-green, compact — no blue hero.
   const sdppHtml = renderPreview(quotationFixture('sdpp_elite', 'Monthly', 12));
-  for (const hex of ['bg-[#fdf1e7]', 'bg-[#eef3d8]', 'bg-[#17453a]']) {
-    assert.ok(sdppHtml.includes(hex), `SDPP sheet carries ${hex}`);
+  for (const hex of ['bg-[#1e4634]', 'bg-[#f7f8ef]', 'text-[#f37021]', 'bg-[#fff6ee]']) {
+    assert.ok(sdppHtml.includes(hex), `SDPP view carries native ${hex}`);
   }
-  assert.ok(!sdppHtml.includes('bg-slate-900'), 'SDPP sheet has no slate banner');
+  assert.ok(!sdppHtml.includes('#034a91') && !sdppHtml.includes('#022f5a'), 'no blue hero left');
 });
 
 test('premium breakdown and compare buttons only render when the parent provides the callbacks', () => {

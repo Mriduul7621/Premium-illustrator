@@ -3,7 +3,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { 
   X, Download, Printer, Shield, Activity, Sparkles, CheckCircle2, 
   FileText, Calendar, User, Phone, Mail, DollarSign, Clock, HelpCircle,
-  AlertCircle, ChevronRight, Award, Check, Building2, Scale
+  AlertCircle, ChevronRight, ChevronDown, ChevronUp, Award, Check, Building2, Scale, TrendingUp, Heart, BadgePercent, Info
 } from 'lucide-react';
 import { cn, formatCurrency } from '../lib/utils';
 import { computeComboFigures } from '../lib/comboQuotation';
@@ -21,7 +21,7 @@ interface PlanQuotationModalProps {
   onClose: () => void;
   embedded?: boolean;
   showProjection?: boolean;
-  onViewDiseases?: (type: 'classic' | 'standard') => void;
+  onViewDiseases?: (type: 'classic' | 'standard' | 'sdpp') => void;
   onViewPremiumBreakdown?: () => void;
   onViewModeComparison?: () => void;
   input: CalculationInput;
@@ -32,7 +32,6 @@ interface PlanQuotationModalProps {
   comboSdppPlan?: string;
   comboSdppPaymentMethod?: string;
   comboSdppDeposit?: number;
-  comboSdppCustomRate?: number;
   projectionData?: ProjectionRow[];
 }
 
@@ -52,7 +51,6 @@ export default function PlanQuotationModal({
   comboSdppPlan = 'Elite',
   comboSdppPaymentMethod = 'Monthly',
   comboSdppDeposit = 5000,
-  comboSdppCustomRate,
   projectionData = []
 }: PlanQuotationModalProps) {
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
@@ -209,7 +207,7 @@ export default function PlanQuotationModal({
     try {
       const options = {
         input, selectedProduct, sdppData, isComboEnabled, sdppComboData,
-        comboSdppPlan, comboSdppPaymentMethod, comboSdppDeposit, comboSdppCustomRate, projectionData,
+        comboSdppPlan, comboSdppPaymentMethod, comboSdppDeposit, projectionData,
       };
       const now = new Date();
       const pdf = await createQuotationPdf(options, now);
@@ -231,7 +229,7 @@ export default function PlanQuotationModal({
       return buildQuotationModel({
         input, selectedProduct, sdppData, isComboEnabled: false,
         sdppComboData, comboSdppPlan, comboSdppPaymentMethod,
-        comboSdppDeposit, comboSdppCustomRate, projectionData,
+        comboSdppDeposit, projectionData,
       });
     } catch { return null; }
   })();
@@ -243,7 +241,7 @@ export default function PlanQuotationModal({
   const getSharePdf = async () => {
     const options = {
       input, selectedProduct, sdppData, isComboEnabled, sdppComboData,
-      comboSdppPlan, comboSdppPaymentMethod, comboSdppDeposit, comboSdppCustomRate, projectionData,
+      comboSdppPlan, comboSdppPaymentMethod, comboSdppDeposit, projectionData,
     };
     const now = new Date();
     const pdf = await createQuotationPdf(options, now);
@@ -273,9 +271,9 @@ export default function PlanQuotationModal({
         <div ref={documentAreaRef} className={cn("overflow-auto p-3 sm:p-6 space-y-8 print:p-0 print:overflow-visible text-slate-800 font-sans", embedded && "w-full", isComboEnabled ? "bg-[#f7f2e9] text-[#193b37]" : isSDPP ? "bg-slate-100" : "bg-[#f7f8ef]")} id={embedded ? "quotation-document-inline" : "quotation-document"} onTouchStart={handleTouchStart} onTouchMove={handleTouchMove} onTouchEnd={handleTouchEnd} onTouchCancel={handleTouchEnd} style={{ touchAction: "pan-x pan-y" }}>
           
           {/* SDPP: clean one-page sample sheet (Mahadi 2026-12-30) */}
-          {isSDPP && !isComboEnabled && sampleModel && (
+          {isSDPP && !isComboEnabled && sdppData && (
             <div data-quotation-content="true" data-page="1" className="mx-auto w-full max-w-[800px] space-y-4">
-              <SampleSheet model={sampleModel} />
+              <SdppAppView input={input} sdppData={sdppData} onViewModeComparison={onViewModeComparison} onViewDiseases={onViewDiseases} />
               {sampleModel.notes.length > 0 && (
                 <div className="rounded-xl border border-[#e8d9c8] bg-white p-4 space-y-1.5">
                   <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#193b37]">Important information &amp; next steps</h3>
@@ -736,13 +734,13 @@ export default function PlanQuotationModal({
                           CRITICAL ILLNESS COVERAGE BREAKDOWN
                         </div>
                         <div className="flex justify-between items-center text-[#3d4f4a]">
-                          <span>Policy 1 ({selectedProduct?.productName || 'Primary Plan'} Rider):</span>
+                          <span>Policy 1 ({selectedProduct?.productName || 'Primary Plan'} Rider):{hasPrimaryCI && onViewDiseases && <button type="button" onClick={() => onViewDiseases(input.hasCIClassic ? 'classic' : 'standard')} className="ml-2 text-[11px] font-extrabold text-brand-primary underline underline-offset-2 print:hidden">View Diseases →</button>}</span>
                           <span className="font-mono font-bold text-[#193b37]">
                             {hasPrimaryCI ? formatCurrency(primaryCiVal) : 'Not Selected (৳0)'}
                           </span>
                         </div>
                         <div className="flex justify-between items-center text-[#3d4f4a]">
-                          <span>Policy 2 (Shanta SDPP - {comboSdppPlan} Plan):</span>
+                          <span>Policy 2 (Shanta SDPP - {comboSdppPlan} Plan):{isComboSdppElite && onViewDiseases && <button type="button" onClick={() => onViewDiseases('sdpp')} className="ml-2 text-[11px] font-extrabold text-brand-primary underline underline-offset-2 print:hidden">View Diseases →</button>}</span>
                           <span className="font-mono font-bold text-[#193b37]">
                             {isComboSdppElite ? `${formatCurrency(sdppCiVal)} (In-built 50% SA)` : 'No Coverage (৳0)'}
                           </span>
@@ -1094,10 +1092,10 @@ export default function PlanQuotationModal({
                               {row.premium > 0 ? formatCurrency(row.premium) : '—'}
                             </td>
                             <td className="p-2 border-r border-[#e5e8df] text-right font-mono font-bold text-brand-text">
-                              {formatCurrency(row.deathBenefit || input.sumAssured)}
+                              {row.deathBenefit9 && row.deathBenefit9 !== row.deathBenefit7 ? `${formatCurrency(row.deathBenefit7 || 0)} - ${formatCurrency(row.deathBenefit9)}` : formatCurrency(row.deathBenefit || input.sumAssured)}
                             </td>
                             <td className="p-2 border-r border-[#e5e8df] text-right font-mono text-brand-primary font-bold">
-                              {row.surrenderValue > 0 ? formatCurrency(row.surrenderValue) : '—'}
+                              {row.surrenderValue9 ? `${formatCurrency(row.surrenderValue7 || 0)} - ${formatCurrency(row.surrenderValue9)}` : row.surrenderValue > 0 ? formatCurrency(row.surrenderValue) : '—'}
                             </td>
                             <td className="p-2 border-r border-[#e5e8df] text-right font-mono text-slate-700 font-medium">
                               {row.paidUpValue > 0 ? formatCurrency(row.paidUpValue) : '—'}
@@ -1241,8 +1239,8 @@ function SampleSection({ title, rows, totalLast }: { title: string; rows: string
           const total = totalLast && i === rows.length - 1;
           return (
             <div key={row[0]} className={`flex items-start justify-between gap-3 border-b border-[#e8e2d9] px-2 py-1.5 ${total ? 'bg-[#fdf1e7] font-extrabold' : ''}`}>
-              <span className="min-w-0 flex-1 text-sm text-[#475569]">{tkText(row[0])}</span>
-              <span className={`shrink-0 text-right text-sm font-bold tabular-nums ${total ? 'text-[#f37021]' : 'text-[#193b37]'}`}>{tkText(row[1] ?? '')}</span>
+              <span className="min-w-0 flex-1 break-words text-sm text-[#475569]">{tkText(row[0])}</span>
+              <span className={`min-w-0 max-w-[55%] break-words text-right text-sm font-bold tabular-nums ${total ? 'text-[#f37021]' : 'text-[#193b37]'}`}>{tkText(row[1] ?? '')}</span>
             </div>
           );
         })}
@@ -1313,6 +1311,129 @@ function SampleSheet({ model }: { model: QuotationModel }) {
           <span>Sample illustration - figures are indicative and subject to official verification and policy terms.</span>
           <strong>Shanta Life Insurance PLC</strong>
         </footer>
+      </div>
+    </div>
+  );
+}
+
+// SDPP Illustration Preview (Mahadi 2026-12-30 redesign): order You Pay
+// (mode-wise) + Insurance Coverage, Estimated Maturity Value, Total
+// Premium Paid, Benefit Summary, Payment Mode Comparison last. Compact,
+// app-native colours (olive/orange/cream/deep green), DRAFT watermark,
+// figures from PremiumPulse engine (parity verified), PDF unchanged.
+function SdppAppView({ input, sdppData, onViewModeComparison, onViewDiseases }: { input: CalculationInput; sdppData: SDPPResult; onViewModeComparison?: () => void; onViewDiseases?: (type: 'classic' | 'standard' | 'sdpp') => void }) {
+  const [showProjection, setShowProjection] = useState(false);
+  const isElite = (sdppData.ciCoverage || 0) > 0 || (sdppData.hospitalCoverage || 0) > 0;
+  const modeLabel = input.paymentMethod === 'Monthly' ? 'Monthly' : input.paymentMethod === 'Quarterly' ? 'Quarterly' : input.paymentMethod === 'Half-yearly' ? 'Half-Yearly' : input.paymentMethod === 'Yearly' ? 'Yearly' : input.paymentMethod;
+  const coverage = typeof sdppData.deathBenefit === 'number' ? formatCurrency(sdppData.deathBenefit) : String(sdppData.deathBenefit);
+  const rows: { label: string; value: string; icon: React.ReactNode; tone?: string; sub?: string; diseases?: boolean }[] = [];
+  if (typeof sdppData.sumAssured === 'number' && sdppData.sumAssured > 0)
+    rows.push({ label: 'Sum Assured', value: formatCurrency(sdppData.sumAssured), icon: <Shield className="w-4 h-4 text-[#9a8f1d]" /> });
+  rows.push({ label: 'Death Coverage', value: coverage, icon: <Heart className="w-4 h-4 text-[#f37021]" /> });
+  rows.push({ label: 'Accidental Coverage (Death & Disability)', sub: '* In addition with Death Coverage', value: formatCurrency(sdppData.accidentalBenefit), icon: <Activity className="w-4 h-4 text-[#f37021]" /> });
+  rows.push({ label: 'Tax Rebate (10%)', value: `Up to ${formatCurrency(Math.min(Math.round(sdppData.annualPremium * 0.10), 750000))} / year`, icon: <BadgePercent className="w-4 h-4 text-[#1e4634]" />, tone: 'bg-[#eef3d8] border-[#dfe6bd]' });
+  if (isElite && sdppData.ciCoverage > 0)
+    rows.push({ label: 'Critical Illness Coverage', value: `Up to ${formatCurrency(sdppData.ciCoverage)}`, icon: <Activity className="w-4 h-4 text-[#9a8f1d]" />, tone: 'bg-[#fff6ee] border-[#fdeee3]', diseases: true });
+  if (isElite && sdppData.hospitalCoverage > 0)
+    rows.push({ label: 'Yearly Hospital Coverage', value: formatCurrency(sdppData.hospitalCoverage), icon: <Activity className="w-4 h-4 text-[#9a8f1d]" />, tone: 'bg-[#fff6ee] border-[#fdeee3]' });
+  return (
+    <div className="relative overflow-hidden rounded-2xl bg-[#fffdf8] p-3 shadow-sm border border-[#eef1f3] sm:p-4">
+      <div aria-hidden className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+        <span className="-rotate-[32deg] text-[92px] font-extrabold leading-none tracking-widest text-[#978c21]/10 sm:text-[132px]">DRAFT</span>
+      </div>
+      <div className="relative space-y-3">
+        {/* 1. You Pay (mode-wise) + Insurance Coverage */}
+        <div className="grid grid-cols-2 gap-2.5">
+          <div className="min-w-0 rounded-xl bg-[#1e4634] px-3.5 py-3 text-white">
+            <p className="text-[10px] font-extrabold uppercase tracking-widest text-[#cfe0d4]">You Pay ({modeLabel})</p>
+            <p className="mt-0.5 break-words text-lg font-black tabular-nums sm:text-xl">{formatCurrency(sdppData.totalModePremium)}</p>
+            <p className="text-[10px] text-[#cfe0d4]">per {modeLabel === 'Monthly' ? 'month' : modeLabel === 'Quarterly' ? 'quarter' : modeLabel === 'Half-Yearly' ? 'half-year' : 'year'}</p>
+          </div>
+          <div className="min-w-0 rounded-xl border border-[#fdeee3] bg-[#fff6ee] px-3.5 py-3">
+            <p className="text-[10px] font-extrabold uppercase tracking-widest text-[#7a8694]">Insurance Coverage</p>
+            <p className="mt-0.5 break-words text-lg font-black tabular-nums text-[#f37021] sm:text-xl">{coverage}</p>
+            <p className="text-[10px] text-[#7a8694]">Death coverage</p>
+          </div>
+        </div>
+        {/* 2. Estimated Maturity Value — compact, native colours */}
+        <div className="rounded-xl border border-[#e3e8c8] bg-gradient-to-br from-[#f4f6e3] to-[#fff6ee] px-3.5 py-3">
+          <h2 className="text-[11px] font-black uppercase tracking-[0.16em] text-[#9a8f1d]">Estimated Maturity Value</h2>
+          <div className="mt-2 grid grid-cols-2 gap-3 border-y border-[#e3e8c8] py-2.5">
+            <div className="min-w-0"><p className="text-[10px] font-black uppercase tracking-widest text-[#7a8694]">Scenario (7% CIR)</p><p className="break-words text-base font-black tabular-nums text-[#1c2b3a] sm:text-lg">{formatCurrency(sdppData.maturity7)}</p></div>
+            <div className="min-w-0"><p className="text-[10px] font-black uppercase tracking-widest text-[#7a8694]">Scenario (9% CIR)</p><p className="break-words text-base font-black tabular-nums text-[#1c2b3a] sm:text-lg">{formatCurrency(sdppData.maturity9)}</p></div>
+          </div>
+          <p className="mt-2 flex gap-1.5 text-[10px] italic leading-relaxed text-[#7a8694]"><AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#9a8f1d]" />"The illustrated maturity value is an estimate based on current assumptions and is not guaranteed. It may vary depending on the bonus/interest rates declared by the company from time to time."</p>
+        </div>
+        {/* 3. Total Premium Paid — secondary, less highlight (Mahadi
+            2026-12-30): muted cream-olive tint, dark text, smaller */}
+        <div className="flex items-end justify-between gap-3 rounded-xl border border-[#e3e8c8] bg-[#f7f8ef] px-3.5 py-2.5">
+          <div className="min-w-0">
+            <p className="text-[10px] font-extrabold uppercase tracking-widest text-[#7a8694]">Total Premium Paid</p>
+            <p className="break-words text-base font-extrabold tabular-nums text-[#1c2b3a]">{formatCurrency(sdppData.totalPremiumPaid)}</p>
+            {isElite && (
+              <p className="mt-0.5 text-[10px] font-medium text-[#7a8694]">Basic {formatCurrency(sdppData.totalBasicPremiumPaid)} · Rider {formatCurrency(sdppData.totalRiderPremiumPaid)}</p>
+            )}
+          </div>
+          <div className="shrink-0 text-right">
+            <p className="text-[10px] font-extrabold uppercase tracking-widest text-[#7a8694]">Policy Term</p>
+            <p className="text-sm font-extrabold text-[#1c2b3a]">{input.term} Years</p>
+          </div>
+        </div>
+        {/* 4. Benefit Summary */}
+        <div className="space-y-2">
+          <h2 className="flex items-center gap-2 border-b border-[#eef1f3] pb-2 text-base font-bold text-[#1c2b3a]"><TrendingUp className="h-4.5 w-4.5 text-[#9a8f1d]" />Benefit Summary</h2>
+          <div className="grid grid-cols-1 gap-2">
+            {rows.map((r) => (
+              <div key={r.label} className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 ${r.tone || 'bg-[#f3f5f7] border-[#eef1f3]'}`}>
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <div className="shrink-0 rounded-lg border border-[#eef1f3] bg-white p-1.5 shadow-sm">{r.icon}</div>
+                  <div className="min-w-0"><span className="break-words text-xs font-bold uppercase tracking-tight text-[#475569] sm:text-[13px]">{r.label}</span>{r.sub && <span className="block text-[10px] font-medium italic text-[#7a8694]">{r.sub}</span>}{r.diseases && onViewDiseases && <button type="button" onClick={() => onViewDiseases('sdpp')} className="block text-[11px] font-extrabold text-[#9a8f1d] underline underline-offset-2 print:hidden" aria-label="View covered critical illness diseases">View Diseases →</button>}</div>
+                </div>
+                <span className="min-w-0 max-w-[55%] break-words text-right text-[13px] font-black tabular-nums text-[#1c2b3a]">{r.value}</span>
+              </div>
+            ))}
+          </div>
+          {input.term > 15 && isElite && <p className="px-1 text-[9px] font-bold text-[#f37021]">* CI and hospital coverage expire after policy year 15.</p>}
+        </div>
+        {/* 5. Payment Mode Comparison — last */}
+        {onViewModeComparison && (
+          <div className="space-y-2 rounded-xl border border-[#eef1f3] bg-[#f3f5f7] px-3.5 py-3">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="flex items-center gap-2 text-sm font-bold text-[#1c2b3a]"><Scale className="h-4 w-4 text-[#9a8f1d]" />Payment Mode Comparison</h2>
+              <button type="button" onClick={onViewModeComparison} className="flex shrink-0 cursor-pointer items-center gap-1 rounded-xl bg-[#f37021] px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-[#d95f14]">Compare<ChevronRight className="h-3.5 w-3.5" /></button>
+            </div>
+            <p className="text-[11px] leading-relaxed text-[#7a8694]">Same annual premium, different payment timing — tap Compare to see how much more maturity each mode gives.</p>
+          </div>
+        )}
+        {sdppData.projection?.length > 0 && (
+          <div className="overflow-hidden rounded-xl border border-[#eef1f3] bg-white shadow-sm">
+            <button type="button" onClick={() => setShowProjection(!showProjection)} className="flex w-full cursor-pointer items-center justify-between gap-3 p-3 text-left hover:bg-[#fff6ee]">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <div className="shrink-0 rounded-xl bg-[#eef3d8] p-2 text-[#9a8f1d]"><FileText className="h-4.5 w-4.5" /></div>
+                <div className="min-w-0">
+                  <h3 className="break-words text-[13px] font-black uppercase tracking-wider text-[#1c2b3a]">Yearly Projection Table (7% - 9%)</h3>
+                  <p className="text-[11px] font-medium text-[#7a8694]">Click to {showProjection ? 'hide' : 'view'} yearly premium paid &amp; account values</p>
+                </div>
+              </div>
+              <div className="shrink-0 rounded-lg bg-[#f3f5f7] p-1.5 text-[#475569]">{showProjection ? <ChevronUp className="h-4.5 w-4.5" /> : <ChevronDown className="h-4.5 w-4.5" />}</div>
+            </button>
+            {showProjection && (
+              <div className="border-t border-[#eef1f3] px-3 pb-3 pt-2">
+                <div className="max-h-80 overflow-auto rounded-xl border border-[#eef1f3]">
+                  <table className="w-full min-w-[420px] border-collapse text-left text-xs">
+                    <thead className="sticky top-0 bg-[#1e4634] text-white"><tr className="text-[10px] uppercase tracking-wider"><th className="px-3 py-2">Year</th><th className="px-3 py-2 text-right">Basic Premium Paid</th><th className="px-3 py-2 text-right">Account Value at 7%</th><th className="px-3 py-2 text-right">Account Value at 9%</th></tr></thead>
+                    <tbody className="divide-y divide-[#eef1f3] text-[#475569]">
+                      {sdppData.projection.map((row: any) => (
+                        <tr key={row.year} className="hover:bg-[#fff6ee]"><td className="px-3 py-1.5 font-bold">Year {row.year}</td><td className="px-3 py-1.5 text-right font-mono">{formatCurrency(row.premiumPaid)}</td><td className="px-3 py-1.5 text-right font-mono font-bold">{formatCurrency(row.accountValue7)}</td><td className="px-3 py-1.5 text-right font-mono font-bold">{formatCurrency(row.accountValue9)}</td></tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+        <p className="flex gap-2 text-[11px] text-[#7a8694]"><Info className="h-4 w-4 shrink-0" />Unofficial sample illustration — figures are indicative and subject to official verification and policy terms.</p>
       </div>
     </div>
   );

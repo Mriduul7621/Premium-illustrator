@@ -72,3 +72,52 @@ export function termBenefits(option: TermOption): string[] {
     'Hospital discount at healthcare partners',
   ];
 }
+
+// AcciShield coverage detail (Mahadi 2026-12-30; policy-kit verified):
+// Tk 1,00,000 cover for the main policyholder only, every option
+// (Self/Plus/Family). AD 100%, APTD 100%, AMR/AIC 15% including OPD
+// up to Tk 1,500, presented positively as included within AMR
+// (Mahadi correction 2026-12-30: no deduction/negative wording).
+export const ACCISHIELD_COVERAGE = 100000;
+
+export interface AcciShieldBenefit {
+  code: string;
+  name: string;
+  amount: number;
+  amountLabel: string;
+  meaning: string;
+}
+
+export const ACCISHIELD_BENEFITS: AcciShieldBenefit[] = [
+  {
+    code: 'AD',
+    name: 'Accidental Death',
+    amount: 100000,
+    amountLabel: 'Tk 1,00,000',
+    meaning: 'Death from an accident within 90 days of the accident',
+  },
+  {
+    code: 'APTD',
+    name: 'Accidental Permanent Total Disability',
+    amount: 100000,
+    amountLabel: 'Tk 1,00,000',
+    meaning: 'Permanent total disability from an accident, lasting 6 months (within 180 days)',
+  },
+  {
+    code: 'AMR',
+    name: 'Accident Medical Reimbursement',
+    amount: 15000,
+    amountLabel: 'Up to Tk 15,000',
+    meaning: 'Accident treatment cost paid back, including OPD up to Tk 1,500',
+  },
+  {
+    code: 'OPD',
+    name: 'Outpatient Treatment',
+    amount: 1500,
+    amountLabel: 'Up to Tk 1,500',
+    meaning: 'Outpatient treatment, covered within the AMR benefit',
+  },
+];
+
+export const ACCISHIELD_NOTE =
+  'AcciShield covers the main policyholder only, in Self, Plus and Family options.';

@@ -7,7 +7,7 @@
  * PremiumPulse rider wording - nothing is re-derived or estimated here.
  */
 
-export type CiRiderType = 'classic' | 'standard';
+export type CiRiderType = 'classic' | 'standard' | 'sdpp';
 
 export interface CiDisease {
   /** Latin-script condition name; selectable text in the report. */
@@ -32,7 +32,7 @@ export const CI_MINIMUM_SUM_ASSURED = 200_000;
 export const isCiRiderEligible = (sumAssured: number): boolean => sumAssured >= CI_MINIMUM_SUM_ASSURED;
 
 /** Label shown in the app dialog, identical to the wording used before this module existed. */
-export const ciDiseaseLabel = (disease: CiDisease): string => `${disease.english} (${disease.bengali})`;
+export const ciDiseaseLabel = (disease: CiDisease): string => disease.bengali ? `${disease.english} (${disease.bengali})` : disease.english;
 
 /** CI Classic: every covered condition pays the full rider coverage. */
 export const CLASSIC_CI_DISEASES: CiDisease[] = [
@@ -89,3 +89,11 @@ export const MAJOR_CI_DISEASES: CiDisease[] = [
   { english: 'End-Stage Liver Disease', bengali: 'শেষ পর্যায়ে লিভার ডিজিজ' },
   { english: 'Fulminant Viral Hepatitis', bengali: 'ফুলমিন্যান্ট ভাইরাল হেপাটাইটিস' },
 ];
+
+/** SDPP Elite in-built CI: 15 covered diseases (standalone SDPP list). */
+export const SDPP_CI_DISEASES: CiDisease[] = [
+  'Kidney Failure', 'Cancer', 'Stroke', 'Major Organ Transplant',
+  'First Heart Attack', 'Multiple Sclerosis', 'Coronary Artery By-pass Surgery',
+  'Paralysis', 'Blindness', 'Deafness', 'Major Burns', 'Muscular Dystrophy',
+  'End Stage Lung Disease', 'End Stage Liver Disease', 'Motor Neuron Disease',
+].map((english) => ({ english, bengali: '' }));

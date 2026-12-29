@@ -28,7 +28,6 @@ test('screenshot fills per plan are present', () => {
     'Term (Years) *', 'Payment Mode *', 'Sum Assured (Tk) *', 'Gender *',
     'Child Date Of Birth *', 'Child Age', 'Choose Supplementaries / Riders',
     'Shanta Accidental Coverage', 'Select Option *', 'Policy Term *',
-    'Health Assurance Premium', 'AcciShield Premium', 'Telemedicine Fee',
   ]) {
     assert.ok(inputs.includes(label), `${label} present`);
   }
@@ -86,4 +85,13 @@ test('premium is not shown live before Calculate', () => {
     !beforeCalc.includes('tk(totalPayableAmount)'),
     'no live premium total above the Calculate button',
   );
+});
+
+test('no auto preview/information on input screen; details only via Illustration Preview', () => {
+  const beforeCalc = inputs.slice(0, inputs.indexOf('Calculate -> premium bar'));
+  for (const label of ['Health Assurance Premium', 'AcciShield Premium', 'Telemedicine Fee', 'Extra premium (CI + hospital)', 'SDPP total payable']) {
+    assert.ok(!beforeCalc.includes(label), `${label} not auto-shown on input screen`);
+  }
+  assert.ok(!beforeCalc.includes('rider.amount'), 'rider amounts not auto-shown');
+  assert.ok(inputs.includes('disabled={!isCalculated}'), 'stale Illustration Preview disabled');
 });

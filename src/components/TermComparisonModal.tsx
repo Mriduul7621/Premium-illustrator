@@ -130,7 +130,7 @@ export default function TermComparisonModal({
         const totalPaidMonthly = monthly * 12 * t - riderMonthlyTotal * 12 * riderExcessYears;
 
         const sdppSumAssured = typeof sdppRes.sumAssured === 'number' ? sdppRes.sumAssured : (sdppRes.annualPremium * t);
-        const maturityVal = sdppRes.customMaturity || sdppRes.maturity7 || 0;
+        const maturityVal = sdppRes.maturity7 || 0;
         const deathBenefitVal = typeof sdppRes.deathBenefit === 'number' ? sdppRes.deathBenefit : (sdppRes.annualPremium * t);
         // Accidental total = death benefit + embedded add-on of 2 x FA,
         // with the add-on capped at BDT 1 crore (design document).

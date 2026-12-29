@@ -362,7 +362,7 @@ export function calculateSDPPResult(input: CalculationInput) {
         Yearly: res.annualPremium + (riderMonthlyTotal * 12)
       },
       sumAssured: typeof res.sumAssured === 'number' ? res.sumAssured : (res.annualPremium * (input.term || 10)),
-      maturityValue: res.customMaturity || res.maturity7 || 0,
+      maturityValue: res.maturity7 || 0, // lower end of the 7%-9% range; display uses sdppData range
       sdppData: res
     };
   });

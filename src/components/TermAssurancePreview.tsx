@@ -4,7 +4,7 @@ import jsPDF from 'jspdf';
 import { savePdf } from '../lib/savePdf';
 import { formatCurrency } from '../lib/utils';
 import { formatDateDMY } from '../lib/dateFormat';
-import { termBenefits, type TermBreakdown, type TermOption, type TermPolicyTerm } from '../lib/termAssurance';
+import { termBenefits, ACCISHIELD_BENEFITS, ACCISHIELD_NOTE, type TermBreakdown, type TermOption, type TermPolicyTerm } from '../lib/termAssurance';
 
 // Shanta Assurance (Term Policy) illustration preview (Mahadi 2026-12-30):
 // clean one-page final output + PDF/share. New simple template (the
@@ -94,7 +94,34 @@ function buildTermPdf(data: TermIllustrationData): jsPDF {
     pdf.text(lines, 15, y);
     y += lines.length * 6 + 2;
   }
-  y += 6;
+  y += 4;
+
+  // AcciShield Tk 1,00,000 coverage detail (Mahadi 2026-12-30).
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(12);
+  pdf.setTextColor(30, 70, 52);
+  pdf.text('AcciShield Coverage: Tk 1,00,000', 15, y);
+  y += 7;
+  for (const benefit of ACCISHIELD_BENEFITS) {
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(10.5);
+    pdf.setTextColor(28, 43, 58);
+    pdf.text(`${benefit.code} (${benefit.name})`, 15, y);
+    pdf.text(benefit.amountLabel, W - 15, y, { align: 'right' });
+    y += 5;
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(9.5);
+    pdf.setTextColor(90, 100, 110);
+    const lines = pdf.splitTextToSize(benefit.meaning, W - 30);
+    pdf.text(lines, 15, y);
+    y += lines.length * 4.5 + 3;
+  }
+  pdf.setFontSize(9.5);
+  pdf.setTextColor(90, 100, 110);
+  const noteLines = pdf.splitTextToSize(ACCISHIELD_NOTE, W - 30);
+  pdf.text(noteLines, 15, y);
+  y += noteLines.length * 4.5 + 5;
+
   pdf.setFontSize(9);
   pdf.setTextColor(122, 134, 148);
   pdf.text('This is a sample premium illustration. Final premium and benefits are subject to policy terms and underwriting.', 15, y, { maxWidth: W - 30 });
@@ -191,6 +218,25 @@ export default function TermAssurancePreview({ data, onClose }: { data: TermIllu
             <ul className="list-inside list-disc space-y-1 text-sm text-[#1c2b3a]">
               {termBenefits(data.option).map(b => <li key={b}>{b}</li>)}
             </ul>
+          </div>
+
+          <div className="space-y-2">
+            <h4 className="text-sm font-extrabold text-[#1e4634]">AcciShield Coverage: Tk 1,00,000</h4>
+            <div className="divide-y divide-[#eef1f3] rounded-[14px] border-[1.5px] border-[#eef1f3] px-4">
+              {ACCISHIELD_BENEFITS.map(benefit => (
+                <div key={benefit.code} className="flex items-baseline justify-between gap-4 py-2.5">
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-[#1c2b3a]">{benefit.code} <span className="font-semibold text-[#7a8694]">({benefit.name})</span></p>
+                    <p className="text-xs font-medium text-[#7a8694]">{benefit.meaning}</p>
+                  </div>
+                  <span className="shrink-0 text-sm font-extrabold text-[#1e4634]">{benefit.amountLabel}</span>
+                </div>
+              ))}
+            </div>
+            <p className="text-[11px] font-medium text-[#7a8694]">{ACCISHIELD_NOTE}</p>
+          </div>
+
+          <div className="space-y-2">
             <p className="text-[11px] font-medium text-[#7a8694]">This is a sample premium illustration. Final premium and benefits are subject to policy terms and underwriting. Premium: {formatCurrency(data.breakdown.total)} per {data.policyTerm === 'Yearly' ? 'year' : 'half year'}.</p>
           </div>
 

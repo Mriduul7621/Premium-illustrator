@@ -23,8 +23,8 @@ export function quotationFixture(productId = 'sdpp_elite', mode: PlanFrequency =
 }
 export function comboFixture(): QuotationOptions {
   const primary = quotationFixture('endowment');
-  const comboInput = { ...primary.input, sdppPlan: 'Prime' as SDPPPlan, targetPremium: 30000, paymentMethod: 'Quarterly' as PlanFrequency, customInterestRate: 10 };
-  return { ...primary, isComboEnabled: true, comboSdppPlan: 'Prime', comboSdppPaymentMethod: 'Quarterly', comboSdppDeposit: 30000, comboSdppCustomRate: 10, sdppComboData: runSDPPCalculations(comboInput) };
+  const comboInput = { ...primary.input, sdppPlan: 'Prime' as SDPPPlan, targetPremium: 30000, paymentMethod: 'Quarterly' as PlanFrequency };
+  return { ...primary, isComboEnabled: true, comboSdppPlan: 'Prime', comboSdppPaymentMethod: 'Quarterly', comboSdppDeposit: 30000 , sdppComboData: runSDPPCalculations(comboInput) };
 }
 
 export function ciQuotationFixture(type: 'classic' | 'standard' | 'none' = 'none'): QuotationOptions {
