@@ -1,7 +1,7 @@
 import { CalculationInput, SDPPResult } from '../data/types';
 
 // Single source of truth for illustration labels and calculation assumptions.
-export const SDPP_ILLUSTRATION_RATES = { lower: 7, higher: 9, projection: 8 } as const;
+export const SDPP_ILLUSTRATION_RATES = { lower: 7, higher: 9 } as const;
 
 // Rate Tables & Constants for SDPP
 export const PREMIUM_CHARGE_SCALE: Record<number, Record<number, number>> = {
@@ -347,45 +347,18 @@ export const runSDPPCalculations = (inputs: CalculationInput): SDPPResult => {
   const maturity7Val = calculateAV(SDPP_ILLUSTRATION_RATES.lower / 100, pTerm * 12);
   const maturity9Val = calculateAV(SDPP_ILLUSTRATION_RATES.higher / 100, pTerm * 12);
 
-  const customRate = Number(inputs.customInterestRate);
-  const customMaturity = (customRate && customRate > 0) ? calculateAV(customRate / 100, pTerm * 12) : undefined;
   const totalModePremium = inputPremium + ciModePremium + hiModePremium;
 
-  // Source SDPP projection: announced rate defaults to 8%, monthly balance and
-  // daily-compounded allocated premium are calculated separately.
-  const announcedRate = SDPP_ILLUSTRATION_RATES.projection;
-  const qMonthlyRate = Math.pow(1 + announcedRate / 100, 1 / 12) - 1;
-  const qDailyRateBase = Math.pow(1 + announcedRate / 100, 1 / 365);
-  const modeMonths = premiumMode === 'Monthly' ? 1 : premiumMode === 'Quarterly' ? 3 : premiumMode === 'Half-yearly' ? 6 : 12;
-  const fullYearDays = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  // Projection is a 7%-9% scenario range (standalone SDPP format), never a
+  // fixed single rate: each year-end account value at both crediting rates.
   const projection: SDPPResult['projection'] = [];
-  let projAV = 0;
-  let projPremiumsPaid = 0;
   for (let year = 1; year <= pTerm; year++) {
-    let yearCharges = 0;
-    let yearInterest = 0;
-    for (let monthInYear = 1; monthInYear <= 12; monthInYear++) {
-      const m = (year - 1) * 12 + monthInYear;
-      const openingAV = projAV;
-      const premiumDeposit = (m - 1) % modeMonths === 0 ? mBasicPremium * modeMonths : 0;
-      projPremiumsPaid += premiumDeposit;
-      const premiumFee = premiumDeposit * getPremiumChargeRate(year, pTerm);
-      const allocatedPremium = premiumDeposit - premiumFee;
-      const adminFee = getAdminCharge(annualPremium);
-      const mortalityRate = getMortalityRate(age + year - 1) / 12;
-      // Prime death-benefit basis is cumulative basic premiums paid to date
-      // (same definition as calculateAV), not a single month's allocation.
-      const faceAmount = isPrime ? projPremiumsPaid : annualPremium * pTerm;
-      const NAR = Math.max(0, faceAmount - openingAV);
-      const accidentalCharge = (getAccidentalCoverage(annualPremium, pTerm) * AD_APTD_COI_RATE) / 12;
-      const totalCharges = adminFee + NAR * mortalityRate + accidentalCharge;
-      const netBase = openingAV - totalCharges;
-      const interestEarned = netBase * qMonthlyRate + allocatedPremium * (Math.pow(qDailyRateBase, fullYearDays[monthInYear - 1]) - 1);
-      projAV = Math.max(0, netBase + allocatedPremium + interestEarned);
-      yearCharges += totalCharges;
-      yearInterest += interestEarned;
-    }
-    projection.push({ year, premiumPaid: Math.round(annualPremium * year), charges: Math.round(yearCharges), interest: Math.round(yearInterest), accountValue: Math.round(projAV) });
+    projection.push({
+      year,
+      premiumPaid: Math.round(annualPremium * year),
+      accountValue7: calculateAV(SDPP_ILLUSTRATION_RATES.lower / 100, year * 12),
+      accountValue9: calculateAV(SDPP_ILLUSTRATION_RATES.higher / 100, year * 12),
+    });
   }
 
   const calculateTotalPaidAtMonth = (month: number) => {
@@ -423,7 +396,6 @@ export const runSDPPCalculations = (inputs: CalculationInput): SDPPResult => {
     totalModePremium,
     maturity7: maturity7Val,
     maturity9: maturity9Val,
-    customMaturity,
     taxRebate: 0, // No document supports a fixed rebate %; rebate depends on income and NBR rules.
     surrenderValue7: pMonth > 0 ? getCSV(avAtSurrender7, pMonth) : 0,
     surrenderValue9: pMonth > 0 ? getCSV(avAtSurrender9, pMonth) : 0,

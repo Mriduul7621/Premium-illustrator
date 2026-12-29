@@ -18,7 +18,6 @@ export interface QuotationOptions {
   comboSdppPlan?: string;
   comboSdppPaymentMethod?: string;
   comboSdppDeposit?: number;
-  comboSdppCustomRate?: number;
   projectionData?: ProjectionRow[];
 }
 export interface QuoteTable {
@@ -65,8 +64,6 @@ export interface QuoteSdppDetail {
   ciCoverage: number;
   hospitalCoverage: number;
   taxRebate: number;
-  customMaturity?: number;
-  customRate?: number;
   annualPremium: number;
 }
 export interface QuotePolicy {
@@ -165,13 +162,12 @@ function sdppPolicy(input: CalculationInput, data: SDPPResult, plan: string, mod
     [`At ${rates.lower}% crediting rate`, quoteMoney(data.maturity7)],
     [`At ${rates.higher}% crediting rate`, quoteMoney(data.maturity9)],
   ];
-  if (data.customMaturity !== undefined && input.customInterestRate) maturityRows.push([`At ${input.customInterestRate}% custom rate`, quoteMoney(data.customMaturity)]);
   const schedules: QuoteTable[] = [];
   if (data.projection.length) schedules.push({
-    title: `Year-by-year account projection | ${rates.projection}% assumed rate`,
-    columns: ['Year', 'Cumulative basic\npremiums', 'Annual risk /\nadmin charges', 'Annual interest', 'Account value'],
-    rows: data.projection.map(row => [String(row.year), quoteMoney(row.premiumPaid), quoteMoney(row.charges), quoteMoney(row.interest), quoteMoney(row.accountValue)]),
-    note: 'Account value is not cash surrender value. Premium allocation charges are separate from the annual risk / administration charges shown. All projected values are non-guaranteed.',
+    title: `Year-by-year account projection | ${rates.lower}% - ${rates.higher}% crediting rate scenarios`,
+    columns: ['Year', 'Cumulative basic\npremiums', `Account value\nat ${rates.lower}%`, `Account value\nat ${rates.higher}%`],
+    rows: data.projection.map(row => [String(row.year), quoteMoney(row.premiumPaid), quoteMoney(row.accountValue7), quoteMoney(row.accountValue9)]),
+    note: 'Account value is not cash surrender value. Values are shown as a 7% - 9% crediting-rate scenario range; all projected values are non-guaranteed.',
   });
   if ((input.projectionMonth ?? 0) > 0) schedules.push(pairTable(`If payments stop / surrender at month ${input.projectionMonth}`, [
     ['Basic premiums paid to this month', quoteMoney(data.totalBasicPremiumPaidAtSurrender)],
@@ -210,7 +206,6 @@ function sdppPolicy(input: CalculationInput, data: SDPPResult, plan: string, mod
       accidentalBenefit: data.accidentalBenefit,
       ciCoverage: data.ciCoverage, hospitalCoverage: data.hospitalCoverage,
       taxRebate: sdppRebate,
-      customMaturity: data.customMaturity, customRate: input.customInterestRate,
       annualPremium: data.annualPremium,
     },
     title: `Shanta Depositor's Protection Plan - ${plan}`, mode,

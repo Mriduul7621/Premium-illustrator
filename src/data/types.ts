@@ -45,7 +45,6 @@ export interface CalculationInput {
   projectionMonth?: number;
   purchaseDate?: string;
   issueDate?: string;
-  customInterestRate?: number;
 }
 
 export interface CalculationResult {
@@ -67,6 +66,7 @@ export interface CalculationResult {
   isApplicable: boolean;
   message?: string;
   maturityValue?: number;
+  sdppData?: SDPPResult;
 }
 
 export interface SDPPResult {
@@ -87,7 +87,6 @@ export interface SDPPResult {
   totalModePremium: number;
   maturity7: number;
   maturity9: number;
-  customMaturity?: number;
   taxRebate: number;
   surrenderValue7: number;
   surrenderValue9: number;
@@ -114,4 +113,9 @@ export interface ProjectionRow {
   etiDurationStr: string;
   /** Maximum policy loan (80% of net CSV, from 4th policy year); 0 where no loan is available. */
   loanValue?: number;
+  // SDPP only: projection is a 7%-9% scenario range, never a single figure.
+  deathBenefit7?: number; deathBenefit9?: number;
+  surrenderValue7?: number; surrenderValue9?: number;
+  maturityValue7?: number; maturityValue9?: number;
+  loanValue7?: number; loanValue9?: number;
 }

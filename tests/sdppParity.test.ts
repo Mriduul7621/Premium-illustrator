@@ -7,7 +7,12 @@ import { maxClientDob, maxChildDob, isClientDobAllowed, isChildDobAllowed, child
 const base = { dob: '1996-06-15', purchaseDate: '2026-06-15', gender: 'Male' as const, projectionMonth: 36 };
 test('SDPP parity Elite 30/15 Monthly 5000 HI1000', () => {
   const r = runSDPPCalculations({ ...base, sdppPlan: 'Elite', paymentMethod: 'Monthly', term: 15, targetPremium: 5000, dailyHospitalCoverage: 1000 } as any);
-  assert.equal(r.maturity7, 1383647); assert.equal(r.projection.at(-1)!.accountValue, 1497514);
+  assert.equal(r.maturity7, 1383647);
+  // Projection is a 7%-9% range: final year-end values equal maturity7/9.
+  assert.equal(r.projection.at(-1)!.accountValue7, r.maturity7);
+  assert.equal(r.projection.at(-1)!.accountValue9, r.maturity9);
+  assert.ok(r.maturity9 > r.maturity7);
+  assert.equal((r as any).customMaturity, undefined);
 });
 test('SDPP parity Prime 40/15 Monthly 10000', () => {
   const r = runSDPPCalculations({ ...base, dob: '1986-06-15', sdppPlan: 'Prime', paymentMethod: 'Monthly', term: 15, targetPremium: 10000, projectionMonth: 60 } as any);

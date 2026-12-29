@@ -32,7 +32,6 @@ interface PlanQuotationModalProps {
   comboSdppPlan?: string;
   comboSdppPaymentMethod?: string;
   comboSdppDeposit?: number;
-  comboSdppCustomRate?: number;
   projectionData?: ProjectionRow[];
 }
 
@@ -52,7 +51,6 @@ export default function PlanQuotationModal({
   comboSdppPlan = 'Elite',
   comboSdppPaymentMethod = 'Monthly',
   comboSdppDeposit = 5000,
-  comboSdppCustomRate,
   projectionData = []
 }: PlanQuotationModalProps) {
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
@@ -209,7 +207,7 @@ export default function PlanQuotationModal({
     try {
       const options = {
         input, selectedProduct, sdppData, isComboEnabled, sdppComboData,
-        comboSdppPlan, comboSdppPaymentMethod, comboSdppDeposit, comboSdppCustomRate, projectionData,
+        comboSdppPlan, comboSdppPaymentMethod, comboSdppDeposit, projectionData,
       };
       const now = new Date();
       const pdf = await createQuotationPdf(options, now);
@@ -231,7 +229,7 @@ export default function PlanQuotationModal({
       return buildQuotationModel({
         input, selectedProduct, sdppData, isComboEnabled: false,
         sdppComboData, comboSdppPlan, comboSdppPaymentMethod,
-        comboSdppDeposit, comboSdppCustomRate, projectionData,
+        comboSdppDeposit, projectionData,
       });
     } catch { return null; }
   })();
@@ -243,7 +241,7 @@ export default function PlanQuotationModal({
   const getSharePdf = async () => {
     const options = {
       input, selectedProduct, sdppData, isComboEnabled, sdppComboData,
-      comboSdppPlan, comboSdppPaymentMethod, comboSdppDeposit, comboSdppCustomRate, projectionData,
+      comboSdppPlan, comboSdppPaymentMethod, comboSdppDeposit, projectionData,
     };
     const now = new Date();
     const pdf = await createQuotationPdf(options, now);
@@ -1094,10 +1092,10 @@ export default function PlanQuotationModal({
                               {row.premium > 0 ? formatCurrency(row.premium) : '—'}
                             </td>
                             <td className="p-2 border-r border-[#e5e8df] text-right font-mono font-bold text-brand-text">
-                              {formatCurrency(row.deathBenefit || input.sumAssured)}
+                              {row.deathBenefit9 && row.deathBenefit9 !== row.deathBenefit7 ? `${formatCurrency(row.deathBenefit7 || 0)} - ${formatCurrency(row.deathBenefit9)}` : formatCurrency(row.deathBenefit || input.sumAssured)}
                             </td>
                             <td className="p-2 border-r border-[#e5e8df] text-right font-mono text-brand-primary font-bold">
-                              {row.surrenderValue > 0 ? formatCurrency(row.surrenderValue) : '—'}
+                              {row.surrenderValue9 ? `${formatCurrency(row.surrenderValue7 || 0)} - ${formatCurrency(row.surrenderValue9)}` : row.surrenderValue > 0 ? formatCurrency(row.surrenderValue) : '—'}
                             </td>
                             <td className="p-2 border-r border-[#e5e8df] text-right font-mono text-slate-700 font-medium">
                               {row.paidUpValue > 0 ? formatCurrency(row.paidUpValue) : '—'}

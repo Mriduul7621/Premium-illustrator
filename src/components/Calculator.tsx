@@ -11,7 +11,7 @@ import {
   FileText, Printer, Download, BarChart3, Scale, Menu
 } from 'lucide-react';
 import { cn, formatCurrency } from '../lib/utils';
-import { comboExtraPremium, comboPayablePerPayment } from '../lib/comboPremium';
+import { comboPayablePerPayment } from '../lib/comboPremium';
 import { calculatePremiums, calculateSDPPResult, calculateProjection, calculateSAFromPremium, ageNearestBirthday } from '../services/calculator';
 import { runSDPPCalculations } from '../services/sdpCalculator';
 import { maxClientDob, maxChildDob, isClientDobAllowed, isChildDobAllowed, childAgeText as childAgeLiveText } from '../lib/dateRules';
@@ -166,7 +166,6 @@ export default function Calculator() {
   const [comboSdppPaymentMethod, setComboSdppPaymentMethod] = useState<PlanFrequency>('Monthly');
   const [comboSdppDeposit, setComboSdppDeposit] = useState<number>(0);
   const [comboSdppDailyHospitalCoverage, setComboSdppDailyHospitalCoverage] = useState<number>(0);
-  const [comboSdppCustomRate, setComboSdppCustomRate] = useState<number | ''>('');
 
   // Sync combo payment mode with primary policy payment mode
   useEffect(() => {
@@ -182,7 +181,6 @@ export default function Calculator() {
       setComboSdppPlan('' as SDPPPlan);
       setComboSdppDeposit(0);
       setComboSdppDailyHospitalCoverage(0);
-      setComboSdppCustomRate('');
       const mode = input.paymentMethod === 'Single' ? 'Yearly' : (input.paymentMethod || 'Monthly');
       setComboSdppPaymentMethod(mode);
     }
@@ -196,7 +194,6 @@ export default function Calculator() {
     setComboSdppPlan('' as SDPPPlan);
     setComboSdppDeposit(0);
     setComboSdppDailyHospitalCoverage(0);
-    setComboSdppCustomRate('');
     setCalculatedSignature(null);
     setTermOption('Self');
     setTermPolicyTerm('Yearly');
@@ -647,10 +644,9 @@ export default function Calculator() {
       sumAssured: comboSdppDeposit * (comboSdppPaymentMethod === 'Yearly' ? 1 : comboSdppPaymentMethod === 'Half-yearly' ? 2 : comboSdppPaymentMethod === 'Quarterly' ? 4 : 12) * input.term,
       inputMode: 'Premium',
       dailyHospitalCoverage: comboSdppDailyHospitalCoverage,
-      customInterestRate: comboSdppCustomRate !== '' ? Number(comboSdppCustomRate) : undefined,
     };
     return runSDPPCalculations(comboInput);
-  }, [isComboEnabled, input, comboSdppPlan, comboSdppPaymentMethod, comboSdppDeposit, comboSdppDailyHospitalCoverage, comboSdppCustomRate]);
+  }, [isComboEnabled, input, comboSdppPlan, comboSdppPaymentMethod, comboSdppDeposit, comboSdppDailyHospitalCoverage]);
 
   const projectionData = useMemo(() => {
     if (isSDPP && sdppData) {
@@ -661,23 +657,31 @@ export default function Calculator() {
       // Face-Amount equivalent is total basic premiums paid.
       const chargePct: Record<number, number> = { 1: 1, 2: 0.6, 3: 0.3, 4: 0.2, 5: 0.1 };
       const faEquivalent = sdppData.annualPremium * input.term;
+      const surrenderOf = (av: number, pct: number) => Math.max(0, Math.round(av - av * pct - 200));
+      const deathOf = (av: number, premiumPaid: number) => input.sdppPlan === 'Prime'
+        ? Math.max(av, premiumPaid) : Math.max(av, faEquivalent);
       return sdppData.projection.map((row) => {
         const pct = chargePct[row.year] || 0;
-        const surrenderValue = Math.max(0, Math.round(row.accountValue - row.accountValue * pct - 200));
-        const deathBenefit = input.sdppPlan === 'Prime'
-          ? Math.max(row.accountValue, row.premiumPaid)
-          : Math.max(row.accountValue, faEquivalent);
+        const surrenderValue7 = surrenderOf(row.accountValue7, pct);
+        const surrenderValue9 = surrenderOf(row.accountValue9, pct);
         return {
           year: row.year,
           premium: row.premiumPaid,
-          deathBenefit,
-          surrenderValue,
-          maturityValue: row.year === input.term ? row.accountValue : 0,
+          deathBenefit: deathOf(row.accountValue7, row.premiumPaid),
+          deathBenefit7: deathOf(row.accountValue7, row.premiumPaid),
+          deathBenefit9: deathOf(row.accountValue9, row.premiumPaid),
+          surrenderValue: surrenderValue7,
+          surrenderValue7, surrenderValue9,
+          maturityValue: row.year === input.term ? row.accountValue7 : 0,
+          maturityValue7: row.year === input.term ? row.accountValue7 : 0,
+          maturityValue9: row.year === input.term ? row.accountValue9 : 0,
           paidUpValue: 0,
           etiCoverage: 0,
           etiSurplus: 0,
           etiDurationStr: '—',
-          loanValue: row.year >= 4 ? Math.floor(surrenderValue * 0.8) : 0
+          loanValue: row.year >= 4 ? Math.floor(surrenderValue7 * 0.8) : 0,
+          loanValue7: row.year >= 4 ? Math.floor(surrenderValue7 * 0.8) : 0,
+          loanValue9: row.year >= 4 ? Math.floor(surrenderValue9 * 0.8) : 0,
         } as ProjectionRow;
       });
     }
@@ -748,7 +752,6 @@ export default function Calculator() {
   // the screenshot 2-column pairs; laptop uses the wider card.
   const renderInputs = () => {
     const termTotal = isTerm ? termPremium(input.age, termOption, termPolicyTerm) : null;
-    const termParts = termTotal !== null ? termBreakdown(termTotal) : null;
     const primaryPayable = isTerm ? (termTotal ?? 0) : (selectedProduct?.totalPremium?.[input.paymentMethod] || 0);
     const totalPayableAmount = isComboEnabled && !isTerm ? primaryPayable + comboPayablePerPayment(sdppComboData, comboSdppDeposit || 0) : primaryPayable;
     const planDisplayName = PLAN_STRUCTURE.find(p => p.id === selectedProductId)?.name || selectedProduct?.productName || '';
@@ -781,7 +784,7 @@ export default function Calculator() {
     }
     const canCalculate = missing.length === 0 && Object.keys(validationErrors).length === 0;
 
-    const inputSignature = JSON.stringify({ input, selectedProductId, termOption, termPolicyTerm, isComboEnabled, comboSdppPlan, comboSdppPaymentMethod, comboSdppDeposit, comboSdppDailyHospitalCoverage, comboSdppCustomRate });
+    const inputSignature = JSON.stringify({ input, selectedProductId, termOption, termPolicyTerm, isComboEnabled, comboSdppPlan, comboSdppPaymentMethod, comboSdppDeposit, comboSdppDailyHospitalCoverage });
     const isCalculated = calculatedSignature !== null && calculatedSignature === inputSignature;
     const inputsChangedAfterCalculate = calculatedSignature !== null && !isCalculated;
     const handleCalculate = () => {
@@ -794,17 +797,10 @@ export default function Calculator() {
     const selectCls = `${fieldCls} appearance-none pr-10 cursor-pointer`;
     const readonlyCls = 'block w-full min-w-0 rounded-[14px] bg-[#f3f5f7] px-4 py-3 text-sm font-medium text-[#7a8694]';
     const tk = (n: number) => `Tk ${new Intl.NumberFormat('en-IN').format(n)}`;
-    const riderMode = input.paymentMethod || 'Yearly';
-    // Card amounts (+Tk) price each rider as if selected, using the same
-    // engine; the engine only prices riders that are switched on.
-    const riderQuote = !isTerm && selectedProductId
-      ? calculatePremiums({ ...input, hasAccidentalProtection: true, hasCIClassic: true, hasCIStandard: true })
-          .find(r => r.productId === selectedProductId)
-      : undefined;
     const riders = [
-      { key: 'hasAccidentalProtection' as const, name: 'Shanta Accidental Coverage', amount: riderQuote?.adbPremium?.[riderMode] },
-      { key: 'hasCIClassic' as const, name: `Critical Illness — Classic (CI-${CLASSIC_CI_DISEASES.length})`, amount: riderQuote?.ciClassicPremium?.[riderMode] },
-      { key: 'hasCIStandard' as const, name: `Critical Illness — Standard (CI-${MINOR_CI_DISEASES.length + MAJOR_CI_DISEASES.length})`, amount: riderQuote?.ciStandardPremium?.[riderMode] },
+      { key: 'hasAccidentalProtection' as const, name: 'Shanta Accidental Coverage' },
+      { key: 'hasCIClassic' as const, name: `Critical Illness — Classic (CI-${CLASSIC_CI_DISEASES.length})` },
+      { key: 'hasCIStandard' as const, name: `Critical Illness — Standard (CI-${MINOR_CI_DISEASES.length + MAJOR_CI_DISEASES.length})` },
     ];
     const toggleRider = (key: typeof riders[number]['key']) => {
       const next = !input[key];
@@ -975,7 +971,6 @@ export default function Calculator() {
                 <span className={labelCls}>Select Option *</span>
                 <div className="grid grid-cols-3 gap-2 sm:gap-3" role="radiogroup" aria-label="Select Option">
                   {TERM_OPTIONS.map(option => {
-                    const premium = termPremium(input.age, option, termPolicyTerm);
                     const selected = termOption === option;
                     return (
                       <button
@@ -993,7 +988,6 @@ export default function Calculator() {
                           <Check className="h-3 w-3" strokeWidth={3.5} />
                         </span>
                         <span className="block text-[13px] sm:text-sm font-bold">{option}</span>
-                        <span className="block text-[12px] sm:text-sm font-extrabold">{premium !== null ? tk(premium) : '—'}</span>
                       </button>
                     );
                   })}
@@ -1013,23 +1007,7 @@ export default function Calculator() {
                     <ChevronDown className="w-4 h-4 text-[#7a8694] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   </div>
                 </div>
-                <div className="space-y-1.5 min-w-0">
-                  <span className={labelCls}>Health Assurance Premium</span>
-                  <span className={readonlyCls}>{termParts ? tk(termParts.health) : '—'}</span>
-                </div>
-                <div className="space-y-1.5 min-w-0">
-                  <span className={labelCls}>AcciShield Premium</span>
-                  <span className={readonlyCls}>{termParts ? tk(termParts.acciShield) : '—'}</span>
-                </div>
-                <div className="space-y-1.5 min-w-0">
-                  <span className={labelCls}>Telemedicine Fee</span>
-                  <span className={readonlyCls}>{termParts ? tk(termParts.telemedicine) : '—'}</span>
-                </div>
               </div>
-              <p className="text-[11px] font-semibold text-[#7a8694]">
-                <span className="mr-1.5 inline-block rounded-md bg-[#f3f5f7] px-1.5 py-0.5 text-[10px] font-bold text-[#9a8f1d]">Sample</span>
-                Premium breakdown — Health Assurance, AcciShield and Telemedicine add up to the total payable.
-              </p>
             </div>
           ) : selectedProductId ? (
             <div className="space-y-4">
@@ -1133,9 +1111,6 @@ export default function Calculator() {
                     placeholder="Enter amount"
                     className={cn(fieldCls, (validationErrors.sumAssured || validationErrors.targetPremium) && 'ring-2 ring-red-400')}
                   />
-                  {!isSDPP && input.inputMode === 'Premium' && input.sumAssured > 0 && (
-                    <p className="text-[11px] font-semibold text-[#7a8694]">Sum Assured: Tk {new Intl.NumberFormat('en-IN').format(input.sumAssured)}</p>
-                  )}
                   {(validationErrors.sumAssured || validationErrors.targetPremium) && (
                     <p className="text-[11px] text-red-500 font-bold">{validationErrors.sumAssured || validationErrors.targetPremium}</p>
                   )}
@@ -1182,8 +1157,6 @@ export default function Calculator() {
                 const yearlyMult = depositFreq === 'Yearly' ? 1 : depositFreq === 'Half-yearly' ? 2 : depositFreq === 'Quarterly' ? 4 : 12;
                 const calculatedSumAssured = (input.targetPremium || 0) * yearlyMult * (input.term || 0);
                 const maxDailyHospital = Math.min(25000, Math.round(calculatedSumAssured * 0.02));
-                const hiPremium = sdppData?.hiModePremium || 0;
-                const ciPremium = sdppData?.ciModePremium || 0;
                 return (
                   <div className="space-y-4">
                     <div className="grid grid-cols-2 gap-x-3 gap-y-4 sm:gap-x-4">
@@ -1198,24 +1171,11 @@ export default function Calculator() {
                           placeholder={`Min 1,000 - Max ${maxDailyHospital > 0 ? maxDailyHospital.toLocaleString('en-IN') : '25,000'}`}
                           className={fieldCls}
                         />
-                        <p className="text-[11px] font-medium text-[#7a8694]">Min Tk 1,000 | Max Tk {maxDailyHospital > 0 ? maxDailyHospital.toLocaleString('en-IN') : '25,000'}/day (2% of Sum Assured, max Tk 25,000/day){hiPremium > 0 ? ` | Rider premium +${formatCurrency(hiPremium)} / ${depositFreq}` : ''}</p>
-                      </div>
-                      <div className="space-y-1.5 min-w-0">
-                        <label className={labelCls} htmlFor="pp-rate">Expected Return Rate %</label>
-                        <input
-                          id="pp-rate"
-                          type="number"
-                          step="0.1"
-                          value={input.customInterestRate || ''}
-                          onChange={e => handleInputChange('customInterestRate', e.target.value === '' ? undefined : Number(e.target.value))}
-                          placeholder="Optional (Default 7% - 9%)"
-                          className={fieldCls}
-                        />
+                        <p className="text-[11px] font-medium text-[#7a8694]">Min Tk 1,000 | Max Tk {maxDailyHospital > 0 ? maxDailyHospital.toLocaleString('en-IN') : '25,000'}/day (2% of Sum Assured, max Tk 25,000/day)</p>
                       </div>
                     </div>
                     <div className="flex items-center justify-between gap-3 rounded-[14px] border-[1.5px] border-[#f37021]/40 bg-[#fff6ee] px-4 py-3">
                       <span className="text-[13px] font-bold">Active Critical Illness Rider (15 Diseases) — included in Elite Plan</span>
-                      <span className="flex-shrink-0 text-[13px] font-extrabold text-[#f37021]">+{formatCurrency(ciPremium)} / {depositFreq}</span>
                     </div>
                   </div>
                 );
@@ -1242,10 +1202,6 @@ export default function Calculator() {
                           <Check className="h-4 w-4" strokeWidth={3.5} />
                         </span>
                         <span className="min-w-0 flex-1 text-[13px] sm:text-sm font-bold">{rider.name}</span>
-                        <span className="flex-shrink-0 text-right">
-                          <span className="block text-[13px] sm:text-sm font-extrabold text-[#f37021]">{rider.amount ? `+ ${tk(rider.amount)}` : '—'}</span>
-                          <span className="block text-[10px] font-semibold text-[#7a8694]">{riderMode} Premium</span>
-                        </span>
                       </button>
                     );
                   })}
@@ -1318,26 +1274,7 @@ export default function Calculator() {
                     </div>
                   );
                 })()}
-                <div className="space-y-1.5 min-w-0">
-                  <label className={labelCls} htmlFor="pp-combo-rate">Interest Rate %</label>
-                  <input
-                    id="pp-combo-rate"
-                    type="number"
-                    step="0.1"
-                    value={comboSdppCustomRate}
-                    onChange={e => setComboSdppCustomRate(e.target.value === '' ? '' : Math.max(0, Number(e.target.value)))}
-                    placeholder="Optional (Default 7% - 9%)"
-                    className={fieldCls}
-                  />
-                </div>
               </div>
-              {sdppComboData && comboExtraPremium(sdppComboData) > 0 && (
-                <div className="space-y-1.5 rounded-[14px] bg-white px-4 py-3 text-[13px] font-semibold">
-                  <div className="flex justify-between"><span>Basic deposit</span><span>{formatCurrency(comboSdppDeposit || 0)}</span></div>
-                  <div className="flex justify-between"><span>Extra premium (CI + hospital)</span><span>{formatCurrency(comboExtraPremium(sdppComboData))}</span></div>
-                  <div className="flex justify-between border-t border-[#eef1f3] pt-1.5 font-extrabold"><span>SDPP total payable</span><span>{formatCurrency(comboPayablePerPayment(sdppComboData, comboSdppDeposit || 0))}</span></div>
-                </div>
-              )}
               {validationErrors.comboSdpp && <p className="text-[11px] text-red-500 font-bold">{validationErrors.comboSdpp}</p>}
             </div>
           )}
@@ -1395,6 +1332,18 @@ export default function Calculator() {
                   </span>
                   <span className="flex-shrink-0 text-xl sm:text-2xl font-extrabold text-[#1e4634]">{tk(totalPayableAmount)}</span>
                 </div>
+                {isSDPP && sdppData && (
+                  <div className="flex items-baseline justify-between gap-4 rounded-[14px] bg-white border-[1.5px] border-[#eef1f3] px-4 sm:px-5 py-3">
+                    <span className="text-[13px] font-bold">Estimated Maturity <span className="text-[11px] font-semibold text-[#7a8694]">(7% - 9% scenario)</span></span>
+                    <span className="flex-shrink-0 text-sm sm:text-base font-extrabold text-[#f37021]">{formatCurrency(sdppData.maturity7)} - {formatCurrency(sdppData.maturity9)}</span>
+                  </div>
+                )}
+                {isComboEnabled && !isSDPP && sdppComboData && (
+                  <div className="flex items-baseline justify-between gap-4 rounded-[14px] bg-white border-[1.5px] border-[#eef1f3] px-4 sm:px-5 py-3">
+                    <span className="text-[13px] font-bold">SDPP Maturity <span className="text-[11px] font-semibold text-[#7a8694]">(7% - 9% scenario)</span></span>
+                    <span className="flex-shrink-0 text-sm sm:text-base font-extrabold text-[#f37021]">{formatCurrency(sdppComboData.maturity7)} - {formatCurrency(sdppComboData.maturity9)}</span>
+                  </div>
+                )}
                 {inputsChangedAfterCalculate && (
                   <p className="text-[11px] font-bold text-[#f37021]">Inputs changed — tap Calculate again to update this premium.</p>
                 )}
@@ -1444,7 +1393,7 @@ export default function Calculator() {
                   <th className="px-4 py-6 md:px-8 font-black uppercase tracking-widest text-slate-400 text-[10px] md:text-[12px] border-b border-brand-primary/10">Insurance Plan</th>
                   <th className="px-4 py-6 md:px-8 font-black uppercase tracking-widest text-slate-400 text-[10px] md:text-[12px] text-center border-b border-brand-primary/10">Without Rider</th>
                   <th className="px-4 py-6 md:px-8 font-black uppercase tracking-widest text-brand-primary text-[10px] md:text-[12px] text-center border-b border-brand-primary/10">With Rider</th>
-                  <th className="px-4 py-6 md:px-8 font-black uppercase tracking-widest text-slate-400 text-[10px] md:text-[12px] text-center border-b border-brand-primary/10">Maturity Benefit</th>
+                  <th className="px-4 py-6 md:px-8 font-black uppercase tracking-widest text-slate-400 text-[10px] md:text-[12px] text-center border-b border-brand-primary/10">Maturity Benefit (SDPP 7% - 9%)</th>
                   <th className="px-4 py-6 md:px-8 font-black uppercase tracking-widest text-slate-400 text-[10px] md:text-[12px] text-center border-b border-brand-primary/10">Natural Death</th>
                   <th className="px-4 py-6 md:px-8 font-black uppercase tracking-widest text-slate-400 text-right border-b border-brand-primary/10">Action</th>
                 </tr>
@@ -1455,9 +1404,9 @@ export default function Calculator() {
                    ? plan.productId === `sdpp_${input.sdppPlan.toLowerCase()}`
                    : plan.productId === selectedProductId;
                   
-                  const maturityActionVal = plan.productId.startsWith('sdpp_') 
-                    ? (plan as any).sdppData?.maturity9 
-                    : (plan.maturityValue || input.sumAssured);
+                  const maturityActionVal = plan.productId.startsWith('sdpp_')
+                    ? `${formatCurrency((plan as any).sdppData?.maturity7 || 0)} - ${formatCurrency((plan as any).sdppData?.maturity9 || 0)}`
+                    : formatCurrency(plan.maturityValue || input.sumAssured);
 
                   // Natural death benefit is plan-specific - never a hard-coded
                   // copy of the input SA. SSPE pays its maturity benefit; SDPP
@@ -1495,7 +1444,7 @@ export default function Calculator() {
                          <p className="text-[10px] md:text-xl font-black text-brand-primary font-mono">{formatCurrency(plan.totalPremium?.[input.paymentMethod] || 0)}</p>
                       </td>
                       <td className="px-4 py-6 md:px-8 text-center">
-                         <p className="text-[9px] md:text-sm font-black text-slate-500 font-mono italic">{formatCurrency(maturityActionVal)}</p>
+                         <p className="text-[9px] md:text-sm font-black text-slate-500 font-mono italic">{maturityActionVal}</p>
                       </td>
                       <td className="px-4 py-6 md:px-8 text-center">
                          <p className="text-[9px] md:text-sm font-bold text-slate-400 font-mono">{formatCurrency(naturalDeathVal)}</p>
@@ -1547,7 +1496,8 @@ export default function Calculator() {
     const childPercentageStr = isChildPlan ? (selectedProductId.split('_').pop() || '1') : '0';
     const childPercentage = isChildPlan ? parseInt(childPercentageStr) / 100 : 0;
     const childStipend = isChildPlan ? input.sumAssured * childPercentage : 0;
-    const maturityValue = isSDPP ? sdppData?.maturity9 : (selectedProduct?.maturityValue || input.sumAssured);
+    const maturityValue = isSDPP ? sdppData?.maturity7 : (selectedProduct?.maturityValue || input.sumAssured);
+    const maturityRangeText = isSDPP && sdppData ? `${formatCurrency(sdppData.maturity7)} - ${formatCurrency(sdppData.maturity9)}` : null;
 
     const isSDPPResult = selectedProductId === 'sdpp';
 
@@ -1578,16 +1528,10 @@ export default function Calculator() {
       const sdppPaid = sdppComboData.totalPremiumPaid || 0;
       const combinedTotalPaid = primaryPaid + sdppPaid;
 
-      const isCustomRate = sdppComboData.customMaturity !== undefined && sdppComboData.customMaturity > 0;
-      const customRateVal = comboSdppCustomRate;
 
-      const sdppMaturityText = isCustomRate 
-        ? formatCurrency(sdppComboData.customMaturity!)
-        : `${formatCurrency(sdppComboData.maturity7)} - ${formatCurrency(sdppComboData.maturity9)}`;
+      const sdppMaturityText = `${formatCurrency(sdppComboData.maturity7)} - ${formatCurrency(sdppComboData.maturity9)}`;
 
-      const combinedMaturityText = isCustomRate
-        ? formatCurrency(primaryMaturity + sdppComboData.customMaturity!)
-        : `${formatCurrency(primaryMaturity + sdppComboData.maturity7)} - ${formatCurrency(primaryMaturity + sdppComboData.maturity9)}`;
+      const combinedMaturityText = `${formatCurrency(primaryMaturity + sdppComboData.maturity7)} - ${formatCurrency(primaryMaturity + sdppComboData.maturity9)}`;
 
       return (
         <div className="p-6 md:p-10 lg:p-12 bg-white text-brand-text rounded-2xl md:rounded-[2.5rem] border border-brand-primary/20 shadow-xl space-y-6 lg:space-y-8">
@@ -1654,7 +1598,7 @@ export default function Calculator() {
                   <strong className="font-mono text-slate-800 whitespace-nowrap">{formatCurrency(sdppPaid)}</strong>
                 </div>
                 <div className="flex justify-between items-center gap-2">
-                  <span className="text-slate-600 font-medium">Maturity ({isCustomRate ? `${customRateVal}%` : '7% - 9%'}):</span>
+                  <span className="text-slate-600 font-medium">Maturity (7% - 9%):</span>
                   <strong className="font-mono text-brand-primary text-right whitespace-nowrap">{sdppMaturityText}</strong>
                 </div>
               </div>
@@ -1714,10 +1658,10 @@ export default function Calculator() {
                           {row.premium > 0 ? formatCurrency(row.premium) : '—'}
                         </td>
                         <td className="p-4 md:p-8 font-bold text-slate-500 border-l border-slate-100">
-                          {formatCurrency(row.deathBenefit)}
+                          {row.deathBenefit9 && row.deathBenefit9 !== row.deathBenefit7 ? `${formatCurrency(row.deathBenefit7 || 0)} - ${formatCurrency(row.deathBenefit9)}` : formatCurrency(row.deathBenefit)}
                         </td>
                         <td className="p-4 md:p-8 font-mono font-black text-brand-gold border-l border-slate-100 text-base md:text-lg tracking-tight">
-                          {row.surrenderValue > 0 ? formatCurrency(row.surrenderValue) : '—'}
+                          {row.surrenderValue9 ? `${formatCurrency(row.surrenderValue7 || 0)} - ${formatCurrency(row.surrenderValue9)}` : row.surrenderValue > 0 ? formatCurrency(row.surrenderValue) : '—'}
                         </td>
                         <td className="p-4 md:p-8 font-bold text-slate-500 border-l border-slate-100">
                           {row.paidUpValue > 0 ? formatCurrency(row.paidUpValue) : '—'}
@@ -1932,16 +1876,10 @@ export default function Calculator() {
       const sdppPaid = sdppComboData.totalPremiumPaid || 0;
 
       const primaryMaturity = selectedProduct?.maturityValue || input.sumAssured;
-      const isCustomRate = sdppComboData.customMaturity !== undefined && sdppComboData.customMaturity > 0;
-      const customRateVal = comboSdppCustomRate;
 
-      const sdppMaturityValText = isCustomRate 
-        ? formatCurrency(sdppComboData.customMaturity!)
-        : `${formatCurrency(sdppComboData.maturity7)} - ${formatCurrency(sdppComboData.maturity9)}`;
+      const sdppMaturityValText = `${formatCurrency(sdppComboData.maturity7)} - ${formatCurrency(sdppComboData.maturity9)}`;
 
-      const combinedMaturityValText = isCustomRate
-        ? formatCurrency(primaryMaturity + sdppComboData.customMaturity!)
-        : `${formatCurrency(primaryMaturity + sdppComboData.maturity7)} - ${formatCurrency(primaryMaturity + sdppComboData.maturity9)}`;
+      const combinedMaturityValText = `${formatCurrency(primaryMaturity + sdppComboData.maturity7)} - ${formatCurrency(primaryMaturity + sdppComboData.maturity9)}`;
 
       const p1AdbBenefit = input.hasAccidentalProtection ? input.sumAssured : 0;
       const sdppDeathBenefitNum = typeof sdppComboData.deathBenefit === 'number' ? sdppComboData.deathBenefit : 0;
@@ -1975,7 +1913,7 @@ export default function Calculator() {
         }>;
       }> = [
         { 
-          label: `ACCUMULATED MATURITY BENEFIT ${isCustomRate ? `(${customRateVal}%)` : '(7% - 9%)'}`,
+          label: 'ACCUMULATED MATURITY BENEFIT (7% - 9%)',
           displayValue: combinedMaturityValText,
           numericValue: 1, // Always show maturity
           subtitle: `Policy 1 (${formatCurrency(primaryMaturity)}) + SDPP (${sdppMaturityValText})`,
@@ -2299,7 +2237,6 @@ export default function Calculator() {
       const totalModePremium = sdppData?.totalModePremium || (singleDeposit + hiPremium + ciPremium);
 
       const totalTermPayable = totalModePremium * yearlyMultiplier * input.term;
-      const projectedMaturity = sdppData?.customMaturity || sdppData?.maturity7 || maturityValue || 0;
       const annualDeposit = singleDeposit * yearlyMultiplier;
       const taxRebateAmt = Math.round(annualDeposit * 0.10);
       const dailyHospitalVal = input.dailyHospitalCoverage || 1000;
@@ -2382,16 +2319,12 @@ export default function Calculator() {
                 ESTIMATED MATURITY BENEFIT
               </span>
               <p className="text-xs text-slate-500 font-bold">
-                {input.customInterestRate && Number(input.customInterestRate) > 0
-                  ? `Projected maturity return at ${input.term} years (${input.customInterestRate}% Custom Rate)`
-                  : `Projected maturity return at ${input.term} years (7% to 9% Return)`}
+                {`Projected maturity return at ${input.term} years (7% to 9% Return)`}
               </p>
             </div>
             <div className="text-center md:text-right">
               <h2 className="text-2xl md:text-4xl lg:text-5xl font-black text-brand-primary font-mono tracking-tight">
-                {input.customInterestRate && Number(input.customInterestRate) > 0
-                  ? formatCurrency(sdppData?.customMaturity || 0)
-                  : `${formatCurrency(sdppData?.maturity7 || 0)} - ${formatCurrency(sdppData?.maturity9 || 0)}`}
+                {`${formatCurrency(sdppData?.maturity7 || 0)} - ${formatCurrency(sdppData?.maturity9 || 0)}`}
               </h2>
             </div>
           </div>
@@ -2569,7 +2502,7 @@ export default function Calculator() {
                         onClick={() => setIsEditingSA(true)}
                         className="flex items-center justify-center gap-1 cursor-pointer hover:text-white/80 transition-colors group/edit"
                       >
-                        <p className="text-[9px] md:text-xl font-black text-white">{formatCurrency(maturityValue || 0)}</p>
+                        <p className="text-[9px] md:text-xl font-black text-white">{maturityRangeText || formatCurrency(maturityValue || 0)}</p>
                         <Settings2 className="w-2 h-2 md:w-3 md:h-3 text-white/40 group-hover/edit:text-white transition-colors" />
                       </div>
                     )}
@@ -2688,8 +2621,9 @@ export default function Calculator() {
                    <div className="space-y-2 md:space-y-4">
                       <p className="text-[10px] md:text-sm font-bold text-slate-400 uppercase tracking-widest italic">Projected maturity at {input.term} years</p>
                      <h3 className="text-2xl md:text-3xl font-black text-brand-primary tracking-tighter font-mono">
-                        {formatCurrency(maturityValue)}
+                        {maturityRangeText || formatCurrency(maturityValue)}
                      </h3>
+                     {maturityRangeText && <p className="text-[10px] md:text-xs font-bold text-slate-400 uppercase tracking-widest">7% - 9% crediting rate scenario</p>}
                    </div>
                  )}
               </div>
@@ -2970,10 +2904,9 @@ export default function Calculator() {
                         comboSdppPlan={comboSdppPlan}
                         comboSdppPaymentMethod={comboSdppPaymentMethod}
                         comboSdppDeposit={comboSdppDeposit}
-                        comboSdppCustomRate={comboSdppCustomRate === '' ? undefined : Number(comboSdppCustomRate)}
                         projectionData={projectionData}
                       />
-                    </>) : previewSection === 'term' ? <div className="space-y-4"><div className="rounded-2xl border border-[#e5e8df] bg-white p-5 space-y-3"><h3 className="font-bold">Term Comparison</h3><div className="flex items-center gap-2"><button onClick={()=>setShowTermComparisonModal(v=>!v)} className="flex-1 rounded-xl bg-brand-primary py-3 font-semibold text-white">{showTermComparisonModal?'Hide Details':'View Details →'}</button><button type="button" title="Print term comparison" aria-label="Print term comparison" disabled={!showTermComparisonModal} onClick={()=>printSection('term-export')} className="rounded-xl border p-3 disabled:opacity-40"><Printer className="w-5 h-5"/></button><button type="button" title="Download term comparison PDF" aria-label="Download term comparison PDF" disabled={!showTermComparisonModal || isExportingSection} onClick={()=>downloadSection('term-export','term-comparison.pdf')} className="rounded-xl border p-3 disabled:opacity-40"><Download className="w-5 h-5"/></button></div></div>{showTermComparisonModal && <div id="term-export"><TermComparisonModal embedded isOpen={true} onClose={()=>setShowTermComparisonModal(false)} input={input} selectedProduct={selectedProduct} sdppData={sdppData} isComboEnabled={isComboEnabled} comboSdppPlan={comboSdppPlan} comboSdppDeposit={comboSdppDeposit} comboSdppPaymentMethod={comboSdppPaymentMethod} currentRules={currentRules} onSelectTerm={(newTerm)=>handleInputChange('term',newTerm)}/></div>}</div> : previewSection === 'policy' ? <div className="space-y-4"><div className="rounded-2xl border border-[#e5e8df] bg-white p-5 space-y-3"><h3 className="font-bold">Policy Comparison</h3><div className="flex items-center gap-2"><button onClick={()=>setIsCompareMode(v=>!v)} className="flex-1 rounded-xl bg-brand-primary py-3 font-semibold text-white">{isCompareMode?'Hide Details':'View Details →'}</button><button type="button" title="Print policy" aria-label="Print policy" disabled={!isCompareMode} onClick={()=>printSection('policy-export')} className="rounded-xl border p-3 disabled:opacity-40"><Printer className="w-5 h-5"/></button><button type="button" title="Download policy PDF" aria-label="Download policy PDF" disabled={!isCompareMode || isExportingSection} onClick={()=>downloadSection('policy-export','policy-comparison.pdf')} className="rounded-xl border p-3 disabled:opacity-40"><Download className="w-5 h-5"/></button></div></div>{isCompareMode && <div id="policy-export">{renderCompareMode()}</div>}</div> : <div className="space-y-4"><div className="rounded-2xl border border-[#e5e8df] bg-white p-5 space-y-4"><h3 className="font-bold">If You Stop Early - Liquidity Options</h3><p className="text-sm text-slate-600">For each year you can surrender for cash, keep a reduced paid-up cover, use ETI to keep the full death cover (protection only), or borrow up to 80% of the surrender value from year 4 - where the plan allows.</p><div className="flex items-center gap-2"><button onClick={()=>setLiquidityDetails(v=>!v)} className="flex-1 rounded-xl bg-brand-primary py-3 font-semibold text-white">{liquidityDetails?'Hide Details':'View Details →'}</button><button type="button" title="Print liquidity" aria-label="Print liquidity" disabled={!liquidityDetails} onClick={()=>printSection('liquidity-export')} className="rounded-xl border p-3 disabled:opacity-40"><Printer className="w-5 h-5"/></button><button type="button" title="Download liquidity PDF" aria-label="Download liquidity PDF" disabled={!liquidityDetails || isExportingSection} onClick={()=>downloadSection('liquidity-export','liquidity-comparison.pdf')} className="rounded-xl border p-3 disabled:opacity-40"><Download className="w-5 h-5"/></button></div></div>{liquidityDetails && <div className="rounded-2xl bg-white border border-[#e5e8df] p-4 space-y-4"><div id="liquidity-export"><h3 className="font-bold text-brand-text">Policy Value Projection Trajectory</h3><div className="overflow-x-auto"><table className="w-full min-w-[650px] text-xs text-left"><thead><tr className="bg-[#f0f1df]">{['End of Year','Premium Paid','Natural Death','Surrender Value','Paid-Up Value','ETI Cover','ETI Cash Back','Loan (Max)'].map(label=><th key={label} className="p-2 border">{label}</th>)}</tr></thead><tbody>{projectionData.map(row=><tr key={row.year}><td className="p-2 border">{row.year}</td><td className="p-2 border">{row.premium>0?formatCurrency(row.premium):'—'}</td><td className="p-2 border">{formatCurrency(row.deathBenefit||input.sumAssured)}</td><td className="p-2 border">{row.surrenderValue>0?formatCurrency(row.surrenderValue):'—'}</td><td className="p-2 border">{row.paidUpValue>0?formatCurrency(row.paidUpValue):'—'}</td><td className="p-2 border">{row.etiCoverage>0?formatCurrency(row.etiCoverage):'—'}</td><td className="p-2 border">{row.etiCoverage>0?formatCurrency(row.etiSurplus):'—'}</td><td className="p-2 border">{(row.loanValue||0)>0?formatCurrency(row.loanValue||0):'—'}</td></tr>)}</tbody></table></div></div></div>}</div>}
+                    </>) : previewSection === 'term' ? <div className="space-y-4"><div className="rounded-2xl border border-[#e5e8df] bg-white p-5 space-y-3"><h3 className="font-bold">Term Comparison</h3><div className="flex items-center gap-2"><button onClick={()=>setShowTermComparisonModal(v=>!v)} className="flex-1 rounded-xl bg-brand-primary py-3 font-semibold text-white">{showTermComparisonModal?'Hide Details':'View Details →'}</button><button type="button" title="Print term comparison" aria-label="Print term comparison" disabled={!showTermComparisonModal} onClick={()=>printSection('term-export')} className="rounded-xl border p-3 disabled:opacity-40"><Printer className="w-5 h-5"/></button><button type="button" title="Download term comparison PDF" aria-label="Download term comparison PDF" disabled={!showTermComparisonModal || isExportingSection} onClick={()=>downloadSection('term-export','term-comparison.pdf')} className="rounded-xl border p-3 disabled:opacity-40"><Download className="w-5 h-5"/></button></div></div>{showTermComparisonModal && <div id="term-export"><TermComparisonModal embedded isOpen={true} onClose={()=>setShowTermComparisonModal(false)} input={input} selectedProduct={selectedProduct} sdppData={sdppData} isComboEnabled={isComboEnabled} comboSdppPlan={comboSdppPlan} comboSdppDeposit={comboSdppDeposit} comboSdppPaymentMethod={comboSdppPaymentMethod} currentRules={currentRules} onSelectTerm={(newTerm)=>handleInputChange('term',newTerm)}/></div>}</div> : previewSection === 'policy' ? <div className="space-y-4"><div className="rounded-2xl border border-[#e5e8df] bg-white p-5 space-y-3"><h3 className="font-bold">Policy Comparison</h3><div className="flex items-center gap-2"><button onClick={()=>setIsCompareMode(v=>!v)} className="flex-1 rounded-xl bg-brand-primary py-3 font-semibold text-white">{isCompareMode?'Hide Details':'View Details →'}</button><button type="button" title="Print policy" aria-label="Print policy" disabled={!isCompareMode} onClick={()=>printSection('policy-export')} className="rounded-xl border p-3 disabled:opacity-40"><Printer className="w-5 h-5"/></button><button type="button" title="Download policy PDF" aria-label="Download policy PDF" disabled={!isCompareMode || isExportingSection} onClick={()=>downloadSection('policy-export','policy-comparison.pdf')} className="rounded-xl border p-3 disabled:opacity-40"><Download className="w-5 h-5"/></button></div></div>{isCompareMode && <div id="policy-export">{renderCompareMode()}</div>}</div> : <div className="space-y-4"><div className="rounded-2xl border border-[#e5e8df] bg-white p-5 space-y-4"><h3 className="font-bold">If You Stop Early - Liquidity Options</h3><p className="text-sm text-slate-600">For each year you can surrender for cash, keep a reduced paid-up cover, use ETI to keep the full death cover (protection only), or borrow up to 80% of the surrender value from year 4 - where the plan allows.</p><div className="flex items-center gap-2"><button onClick={()=>setLiquidityDetails(v=>!v)} className="flex-1 rounded-xl bg-brand-primary py-3 font-semibold text-white">{liquidityDetails?'Hide Details':'View Details →'}</button><button type="button" title="Print liquidity" aria-label="Print liquidity" disabled={!liquidityDetails} onClick={()=>printSection('liquidity-export')} className="rounded-xl border p-3 disabled:opacity-40"><Printer className="w-5 h-5"/></button><button type="button" title="Download liquidity PDF" aria-label="Download liquidity PDF" disabled={!liquidityDetails || isExportingSection} onClick={()=>downloadSection('liquidity-export','liquidity-comparison.pdf')} className="rounded-xl border p-3 disabled:opacity-40"><Download className="w-5 h-5"/></button></div></div>{liquidityDetails && <div className="rounded-2xl bg-white border border-[#e5e8df] p-4 space-y-4"><div id="liquidity-export"><h3 className="font-bold text-brand-text">Policy Value Projection Trajectory</h3><div className="overflow-x-auto"><table className="w-full min-w-[650px] text-xs text-left"><thead><tr className="bg-[#f0f1df]">{['End of Year','Premium Paid','Natural Death','Surrender Value','Paid-Up Value','ETI Cover','ETI Cash Back','Loan (Max)'].map(label=><th key={label} className="p-2 border">{label}</th>)}</tr></thead><tbody>{projectionData.map(row=><tr key={row.year}><td className="p-2 border">{row.year}</td><td className="p-2 border">{row.premium>0?formatCurrency(row.premium):'—'}</td><td className="p-2 border">{row.deathBenefit9&&row.deathBenefit9!==row.deathBenefit7?`${formatCurrency(row.deathBenefit7||0)} - ${formatCurrency(row.deathBenefit9)}`:formatCurrency(row.deathBenefit||input.sumAssured)}</td><td className="p-2 border">{row.surrenderValue9?`${formatCurrency(row.surrenderValue7||0)} - ${formatCurrency(row.surrenderValue9)}`:row.surrenderValue>0?formatCurrency(row.surrenderValue):'—'}</td><td className="p-2 border">{row.paidUpValue>0?formatCurrency(row.paidUpValue):'—'}</td><td className="p-2 border">{row.etiCoverage>0?formatCurrency(row.etiCoverage):'—'}</td><td className="p-2 border">{row.etiCoverage>0?formatCurrency(row.etiSurplus):'—'}</td><td className="p-2 border">{row.loanValue9?`${formatCurrency(row.loanValue7||0)} - ${formatCurrency(row.loanValue9)}`:(row.loanValue||0)>0?formatCurrency(row.loanValue||0):'—'}</td></tr>)}</tbody></table></div></div></div>}</div>}
                   </motion.div>
                 )}
               </AnimatePresence>
