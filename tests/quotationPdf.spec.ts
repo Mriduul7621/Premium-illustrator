@@ -376,7 +376,7 @@ test('production app exports Bengali customer details offline and reloads from t
   await page.goto('http://localhost:3001');
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
-  expect(await page.evaluate(() => caches.keys())).toContain('premium-pulse-offline-v5');
+  expect(await page.evaluate(() => caches.keys())).toContain('premium-pulse-offline-v6');
   await calculateEndowment(page, 'মাহাদী হাসান');
   await context.setOffline(true);
   const downloadPromise = page.waitForEvent('download');
