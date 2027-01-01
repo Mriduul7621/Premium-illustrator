@@ -101,12 +101,17 @@ def render_foreground(px):
 
     Background colour is @color/ic_launcher_background (#978C21),
     so the olive tile itself is not drawn. Calculator bbox in the
-    favicon is x155-357, y107-405; scale it to ~62% of the canvas
-    height so no launcher mask shape clips it.
+    favicon is x155-357, y107-405. The launcher only shows the
+    centre 72dp of the 108dp foreground canvas and masks it
+    (circle/squircle), so the glyph is scaled to 45% of the
+    canvas height — about two-thirds of the visible icon, with
+    clear padding on every side. At 62% it filled ~93% of the
+    visible height and the mask cut into its sides on-device
+    (Mahadi 2027-01-01).
     """
     big = px * SS
     im = Image.new("RGBA", (big, big), (0, 0, 0, 0))
-    scale = (big * 0.62) / (405 - 107)
+    scale = (big * 0.45) / (405 - 107)
     ox = big / 2 - 256 * scale
     oy = big / 2 - ((107 + 405) / 2) * scale
     draw_mark(ImageDraw.Draw(im), scale, ox, oy)
