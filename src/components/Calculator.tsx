@@ -288,6 +288,22 @@ export default function Calculator() {
   }, []);
 
   useEffect(() => {
+    if (!calculatorMenuOpen) return;
+    const close = (event: MouseEvent) => {
+      if (!(event.target as HTMLElement).closest('.sdpp-topbar')) setCalculatorMenuOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setCalculatorMenuOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [calculatorMenuOpen]);
+
+  useEffect(() => {
     // Scroll to top when state changes
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [appState]);
@@ -691,7 +707,7 @@ export default function Calculator() {
   // Sub-renderers
   const renderHome = () => (
     <div
-      className="premium-home-bg relative min-h-[calc(100dvh-76px)] w-full overflow-hidden bg-[#f7f8ef]"
+      className="premium-home-bg relative min-h-[calc(100dvh-72px)] w-full overflow-hidden bg-[#f7f8ef]"
       style={{ '--home-bg-desktop': `url(${homeBgDesktop})`, '--home-bg-mobile': `url(${homeBgMobile})` } as React.CSSProperties}
     >
       <motion.div
@@ -2806,10 +2822,28 @@ export default function Calculator() {
 
   return (
     <div className="sdpp-app min-h-screen bg-brand-dark text-brand-text font-sans relative">
-      <header className="sdpp-topbar relative z-30 print:hidden">
+      {/* Fixed top nav (Mahadi 2027-01-01): prototype appbar — olive
+          calculator tile, PremiumPulse / Valuation Engine, v2 pill.
+          Sticky so it stays fixed while the calculator scrolls; the
+          calculator-switcher menu stays on the right. */}
+      <header className="sdpp-topbar sticky top-0 z-50 print:hidden">
         <div className="sdpp-topbar-inner relative">
-          <img src="/shanta-life-logo.png" alt="Shanta Life" className="h-10 w-auto max-w-28 object-contain flex-shrink-0" />
-          <button type="button" aria-label="Open calculator menu" aria-expanded={calculatorMenuOpen} onClick={() => setCalculatorMenuOpen(v => !v)} className="ml-auto flex-shrink-0 rounded-lg border border-[#d9dece] bg-white/80 p-2 text-brand-text hover:bg-[#f2f3e9]"><Menu className="h-6 w-6" /></button>
+          <button
+            type="button"
+            aria-label="PremiumPulse home"
+            onClick={() => { setActiveCalculator('premium'); setAppState('home'); setCalculatorMenuOpen(false); }}
+            className="flex min-w-0 items-center gap-3 text-left"
+          >
+            <img src="/icon.svg" alt="" aria-hidden="true" className="h-12 w-12 flex-shrink-0 rounded-[14px]" />
+            <span className="min-w-0 leading-tight">
+              <span className="pp-nav-title block truncate font-extrabold tracking-tight">
+                Premium<span className="pp-nav-pulse">Pulse</span>
+              </span>
+              <span className="pp-nav-subtitle block font-medium">Valuation Engine</span>
+            </span>
+          </button>
+          <span className="pp-nav-version ml-auto flex-shrink-0 rounded-full px-3 py-1 font-bold">v2</span>
+          <button type="button" aria-label="Open calculator menu" aria-expanded={calculatorMenuOpen} onClick={() => setCalculatorMenuOpen(v => !v)} className="flex-shrink-0 rounded-lg border border-[#d9dece] bg-white/80 p-2 text-brand-text hover:bg-[#f2f3e9]"><Menu className="h-6 w-6" /></button>
           {calculatorMenuOpen && <div className="absolute right-0 top-full mt-2 w-60 overflow-hidden rounded-xl border border-[#dfe3d5] bg-white p-1.5 shadow-xl z-50" role="menu">
             {([
               ['premium', 'Premium Calculator'],
@@ -2828,7 +2862,7 @@ export default function Calculator() {
             <span className="text-sm font-semibold">{activeCalculator === 'official' ? 'Official Calculator' : activeCalculator === 'income' ? 'Income Calculator' : activeCalculator === 'tax' ? 'Tax Calculator' : 'SDPP Calculator'}</span>
             <a href={activeCalculator === 'official' ? 'https://shantalife.com/premium-calculator' : activeCalculator === 'income' ? 'https://incomecalculator-delta.vercel.app/' : activeCalculator === 'tax' ? 'https://shantalife.com/tax-calculator#tax-calculator' : 'https://sdpp-value-projection.vercel.app/'} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-xs font-semibold text-[#81771c]">Open original <ExternalLink className="h-3.5 w-3.5" /></a>
           </div>
-          <iframe key={activeCalculator} title={activeCalculator + ' calculator'} src={activeCalculator === 'official' ? 'https://shantalife.com/premium-calculator' : activeCalculator === 'income' ? 'https://incomecalculator-delta.vercel.app/' : activeCalculator === 'tax' ? 'https://shantalife.com/tax-calculator#tax-calculator' : 'https://sdpp-value-projection.vercel.app/'} className="block w-full border-0 bg-white" style={{ height: 'calc(100dvh - 126px)', minHeight: 600 }} />
+          <iframe key={activeCalculator} title={activeCalculator + ' calculator'} src={activeCalculator === 'official' ? 'https://shantalife.com/premium-calculator' : activeCalculator === 'income' ? 'https://incomecalculator-delta.vercel.app/' : activeCalculator === 'tax' ? 'https://shantalife.com/tax-calculator#tax-calculator' : 'https://sdpp-value-projection.vercel.app/'} className="block w-full border-0 bg-white" style={{ height: 'calc(100dvh - 122px)', minHeight: 600 }} />
           <p className="px-4 py-2 text-xs text-slate-500">If this website restricts in-app viewing, use Open original above.</p>
         </section>
       ) : <AnimatePresence mode="wait">

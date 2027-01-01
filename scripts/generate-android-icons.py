@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 """Generate Android launcher icons + splash screens for PremiumPulse.
 
-Source artwork: public/icon.svg — the browser favicon (Mahadi
-2026-12-24: "App logo ta hobe html e browser e je logo ta ase
-oita"). Olive rounded tile, cream shield, olive pulse line,
-orange node. The SVG shapes are simple, so they are redrawn
-here with Pillow at 4x supersampling from the exact SVG
-coordinates (viewBox 512) — CI only needs pillow, no SVG
-renderer. Keep the coordinates below in sync with
-public/icon.svg if the favicon ever changes.
+Source artwork: public/icon.svg — the prototype calculator mark
+(Mahadi 2027-01-01: top nav, favicon and app icon all carry the
+same olive tile + cream calculator glyph). The SVG shapes are
+simple, so they are redrawn here with Pillow at 4x supersampling
+from the exact SVG coordinates (viewBox 512) — CI only needs
+pillow, no SVG renderer. Keep the coordinates below in sync with
+public/icon.svg and scripts/generate-pwa-icons.mjs.
 
 Outputs (android/app/src/main/res/):
   mipmap-<density>/ic_launcher.png          legacy square icon
@@ -30,7 +29,6 @@ RES = ROOT / "android" / "app" / "src" / "main" / "res"
 
 OLIVE = (151, 140, 33, 255)      # #978C21 brand olive
 CREAM = (247, 242, 233, 255)     # #F7F2E9 canvas cream
-ORANGE = (243, 112, 33, 255)     # #F37021 sunset orange
 
 SS = 4  # supersampling factor for antialiasing
 
@@ -53,49 +51,29 @@ SPLASH = {
 }
 
 
-def cubic(p0, p1, p2, p3, steps=48):
-    """Sample a cubic Bezier segment (SVG C command)."""
-    pts = []
-    for i in range(steps + 1):
-        t = i / steps
-        mt = 1 - t
-        x = mt**3 * p0[0] + 3 * mt**2 * t * p1[0] + 3 * mt * t**2 * p2[0] + t**3 * p3[0]
-        y = mt**3 * p0[1] + 3 * mt**2 * t * p1[1] + 3 * mt * t**2 * p2[1] + t**3 * p3[1]
-        pts.append((x, y))
-    return pts
-
-
-def shield_points():
-    """Shield outline from icon.svg, in 512 viewBox units."""
-    pts = []
-    pts += cubic((256, 92), (296, 112), (340, 124), (384, 132))
-    pts += [(384, 252)]
-    pts += cubic((384, 252), (384, 336), (330, 396), (256, 424))
-    pts += cubic((256, 424), (182, 396), (128, 336), (128, 252))
-    pts += [(128, 132)]
-    pts += cubic((128, 132), (172, 124), (216, 112), (256, 92))
-    return pts
-
-
 def draw_mark(draw, scale, ox, oy):
-    """Shield + pulse + orange node, scaled from 512 units."""
-    def pt(x, y):
-        return (ox + x * scale, oy + y * scale)
+    """Calculator glyph, scaled from 512 units (see public/icon.svg)."""
+    def box(x, y, w, h):
+        return (ox + x * scale, oy + y * scale,
+                ox + (x + w) * scale, oy + (y + h) * scale)
 
-    draw.polygon([pt(x, y) for x, y in shield_points()], fill=CREAM)
-
-    pulse = [(168, 272), (212, 272), (236, 214), (280, 330), (304, 272), (344, 272)]
-    width = max(1, round(30 * scale))
-    draw.line([pt(x, y) for x, y in pulse], fill=OLIVE, width=width, joint="curve")
-    # Round caps/joins: circles at every vertex.
-    r = width / 2
-    for x, y in pulse:
-        cx, cy = pt(x, y)
-        draw.ellipse((cx - r, cy - r, cx + r, cy + r), fill=OLIVE)
-
-    cx, cy = pt(236, 214)
-    r = 21 * scale
-    draw.ellipse((cx - r, cy - r, cx + r, cy + r), fill=ORANGE)
+    # Outline: SVG rect 168,120 176x272 rx28 stroke-width 26 —
+    # Pillow strokes inward, so expand the box by half the stroke.
+    draw.rounded_rectangle(
+        box(155, 107, 202, 298), radius=41 * scale,
+        outline=CREAM, width=max(1, round(26 * scale)),
+    )
+    # Display bar.
+    draw.rounded_rectangle(box(208, 166, 96, 24), radius=12 * scale, fill=CREAM)
+    # Keys: 3x2 dots.
+    for cy in (244, 304):
+        for cx in (216, 256, 296):
+            r = 13 * scale
+            draw.ellipse(
+                (ox + cx * scale - r, oy + cy * scale - r,
+                 ox + cx * scale + r, oy + cy * scale + r),
+                fill=CREAM,
+            )
 
 
 def render_tile(px):
@@ -104,7 +82,7 @@ def render_tile(px):
     im = Image.new("RGBA", (big, big), (0, 0, 0, 0))
     draw = ImageDraw.Draw(im)
     draw.rounded_rectangle(
-        (0, 0, big - 1, big - 1), radius=112 / 512 * big, fill=OLIVE
+        (0, 0, big - 1, big - 1), radius=128 / 512 * big, fill=OLIVE
     )
     draw_mark(draw, big / 512, 0, 0)
     return im.resize((px, px), Image.LANCZOS)
@@ -122,15 +100,15 @@ def render_foreground(px):
     """Adaptive foreground: mark only, inside the safe zone.
 
     Background colour is @color/ic_launcher_background (#978C21),
-    so the olive tile itself is not drawn. Shield bbox in the
-    favicon is x128-384, y92-424; scale it to ~60% of the canvas
+    so the olive tile itself is not drawn. Calculator bbox in the
+    favicon is x155-357, y107-405; scale it to ~62% of the canvas
     height so no launcher mask shape clips it.
     """
     big = px * SS
     im = Image.new("RGBA", (big, big), (0, 0, 0, 0))
-    scale = (big * 0.60) / (424 - 92)
+    scale = (big * 0.62) / (405 - 107)
     ox = big / 2 - 256 * scale
-    oy = big / 2 - ((92 + 424) / 2) * scale
+    oy = big / 2 - ((107 + 405) / 2) * scale
     draw_mark(ImageDraw.Draw(im), scale, ox, oy)
     return im.resize((px, px), Image.LANCZOS)
 

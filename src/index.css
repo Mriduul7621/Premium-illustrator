@@ -246,3 +246,20 @@
     .sdpp-app button.bg-brand-primary:not([data-quotation-content] *){border-radius:12px}
   }
 }
+
+/* ============================================================
+   Fixed prototype top nav (Mahadi 2027-01-01).
+   White appbar stays fixed (sticky) while scrolling: olive
+   calculator tile + PremiumPulse / Valuation Engine + v2 pill,
+   exactly as the portfolio prototype. 72px tall on every size,
+   so home/iframe heights subtract a constant.
+   ============================================================ */
+.sdpp-topbar{position:sticky;top:0;z-index:50;height:72px;background:#fff;border-bottom:1px solid var(--pp-line);box-shadow:0 6px 18px rgba(28,43,58,.05)}
+.sdpp-topbar-inner{height:72px;max-width:1280px;margin:auto;padding:10px 16px;display:flex;align-items:center;gap:10px;color:var(--pp-ink)}
+@media(min-width:640px){.sdpp-topbar-inner{padding:10px 22px;gap:12px}}
+.sdpp-topbar-inner .pp-nav-title{font-size:20px;line-height:1.15;color:#1c2b3a}
+@media(min-width:640px){.sdpp-topbar-inner .pp-nav-title{font-size:22px}}
+.sdpp-topbar-inner .pp-nav-pulse{display:inline;color:#978c21;font-size:inherit}
+.sdpp-topbar-inner .pp-nav-subtitle{font-size:12.5px;line-height:1.25;color:#7a8694}
+.sdpp-topbar-inner .pp-nav-version{font-size:12px;line-height:1.4;color:#978c21;background:#f2f2df}
+@media print{.sdpp-topbar{display:none!important}}

@@ -1,4 +1,4 @@
-const CACHE = 'premium-pulse-offline-v5';
+const CACHE = 'premium-pulse-offline-v6';
 const APP_SHELL = ['/', '/index.html', '/shanta-life-logo.png', '/icon.svg', '/manifest.webmanifest', '/fonts/NotoSansBengali.ttf'];
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
